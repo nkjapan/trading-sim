@@ -425,3 +425,18 @@ python -m trading_sim.news_brief --tickers AAPL MSFT SPY
 4. YAMLの `strategy: your_name` と `strategy_params:` から利用できます。
 
 戦略は「どの足でロング/フラットにしたいか」だけを返し、約定価格・手数料・スリッページ・ポートフォリオ計算は共有エンジンが担当します。
+
+---
+
+## デプロイ（Oracle Cloud 24時間常駐）
+
+`deploy/` ディレクトリに Oracle Cloud Always Free VM（ARM Ampere A1 / Ubuntu 24.04）で `portfolio_papertrade.py` を24時間常駐させるための一式が含まれています。
+
+| ファイル | 内容 |
+|----------|------|
+| `deploy/trading-sim-papertrade.service` | systemd ユニットファイル（自動起動・クラッシュ再起動） |
+| `deploy/setup.sh` | VM上で1コマンド実行するセットアップスクリプト（冪等） |
+| `deploy/keepalive.sh` | アイドル回収対策用 CPU keepalive（任意・cron登録） |
+| `deploy/oracle-setup.md` | アカウント作成〜VM構築〜運用まで日本語完全手順書 |
+
+詳細は **[`deploy/oracle-setup.md`](deploy/oracle-setup.md)** を参照してください。

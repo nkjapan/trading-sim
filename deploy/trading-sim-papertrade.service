@@ -1,0 +1,17 @@
+[Unit]
+Description=trading-sim multi-asset paper trading (simulation only, no real orders)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/trading-sim
+ExecStart=/home/ubuntu/trading-sim/.venv/bin/python -m trading_sim.portfolio_papertrade --config configs/portfolio_papertrade.yaml
+Restart=always
+RestartSec=30
+StandardOutput=append:/home/ubuntu/trading-sim/papertrade.log
+StandardError=append:/home/ubuntu/trading-sim/papertrade.log
+
+[Install]
+WantedBy=multi-user.target
