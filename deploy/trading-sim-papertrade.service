@@ -8,7 +8,7 @@ Type=simple
 User=ubuntu
 WorkingDirectory=/home/ubuntu/trading-sim
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/home/ubuntu/trading-sim/.venv/bin/python -m trading_sim.portfolio_papertrade --config configs/portfolio_papertrade.yaml
+ExecStart=/home/ubuntu/trading-sim/.venv/bin/python -m trading_sim.haa_papertrade --config configs/haa_balanced_growth_lev.yaml
 Restart=always
 RestartSec=30
 StandardOutput=append:/home/ubuntu/trading-sim/papertrade.log

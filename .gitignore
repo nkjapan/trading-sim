@@ -4,3 +4,5 @@ __pycache__/
 cache/
 *.log
 .DS_Store
+examples/*papertrade_state.json
+examples/papertrade_state.json

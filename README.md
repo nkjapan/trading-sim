@@ -789,6 +789,53 @@ python -m trading_sim.haa_backtest --config configs/haa_balanced_growth_lev.yaml
 
 ---
 
+## HAA ライブ運用（ペーパートレード常駐）
+
+バックテストで検証済みの **レバ1.5×分散HAA**（`configs/haa_balanced_growth_lev.yaml`）を、本番VM等で24時間常駐させて1営業日ずつライブ実行するシミュレーターです。**実発注は一切行いません。** 仮想ポートフォリオ（現金・ポジション・取引履歴・エクイティカーブ）をローカルJSONに永続化するだけです。
+
+**重要:** ライブとバックテストは、ある時点 *t* の目標ウェイト決定ロジック（13612Wモメンタム→カナリア判定→上位4選択→絶対フィルタ）を **完全に同じ純粋関数** `trading_sim.haa.compute_haa_targets()` で共有します。両者でロジックが乖離しないことが保証されています（回帰一致をテスト済み）。
+
+### 実行方法
+
+```bash
+# 1回だけ実行（スモークテスト／cron向け）。デフォルト config は haa_balanced_growth_lev.yaml
+.venv/bin/python -m trading_sim.haa_papertrade --once
+
+# 常駐（1時間ごとにポーリング）
+.venv/bin/python -m trading_sim.haa_papertrade --interval-seconds 3600
+
+# config 明示
+.venv/bin/python -m trading_sim.haa_papertrade --config configs/haa_balanced_growth_lev.yaml
+```
+
+各ポーリングで:
+
+1. ユニバース（offensive + defensive + canary）の直近データを **調整後（auto_adjust=True、配当込み総リターン）** で取得（warmup は既定 ~600日 = 13612Wに十分な ~420営業日）。
+2. 当日の未確定足を除外し、最新の **確定足** を *t* とする。
+3. 現在ポジションを *t* の終値でマーク・トゥ・マーケットし、エクイティを記録。
+4. **月替わり判定**: *t* の年月が前回リバランス月と異なれば（または初回）リバランス。`compute_haa_targets` で目標ウェイトを取得→目標時価 = ウェイト×（エクイティ×leverage）→現在ポジションとの差分を *t* 終値で仮想約定（手数料 `commission_bps`／スリッページ `slippage_bps`、小数株、leverage>1.0 で cash<0 = 借入＋日次借入コスト）。月内はマーク・トゥ・マーケットのみ。
+5. state を保存し、エクイティ・当月リターン・保有銘柄ウェイト・レジーム（RISK-ON/RISK-OFF）をログ出力。
+
+`Ctrl-C` および例外時に state を安全に保存します。state ファイルは config の `state_path`（既定 `examples/haa_papertrade_state.json`）。
+
+> **実データ必須:** HAA は配当込み調整後価格でモメンタムを計算するため、合成データは使えません。`data_source` は `yfinance` 固定です（ネットワーク不可環境では「実データ必須」と表示して終了します）。
+
+### 運用パフォーマンス確認（haa_status）
+
+state JSON を読んで人間可読のサマリ（現在エクイティ、開始来トータルリターン、最大／現在ドローダウン、保有銘柄ウェイト、最終リバランス月、取引回数、最終更新時刻）を一発表示します。
+
+```bash
+# config の state_path から自動解決
+.venv/bin/python -m trading_sim.haa_status
+
+# state を明示
+.venv/bin/python -m trading_sim.haa_status --state examples/haa_papertrade_state.json
+```
+
+> **安全性注記:** `haa_papertrade` / `haa_status` は実発注を一切行いません。外部ブローカーAPIのimport・接続・発注呼び出し・APIキーはありません（`yfinance` による価格取得のみ）。`haa_status` は読み取り専用です。
+
+---
+
 ## 戦略追加方法
 
 1. `trading_sim/strategy.py` で `Strategy` を継承します。

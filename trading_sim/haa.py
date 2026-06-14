@@ -98,6 +98,114 @@ def _is_month_end_bar(t: pd.Timestamp, common_index: pd.DatetimeIndex, t_loc: in
     return next_bar.month != t.month or next_bar.year != t.year
 
 
+# ---------------------------------------------------------------------------
+# Shared target-weight logic (used by BOTH backtest engine and live trader)
+# ---------------------------------------------------------------------------
+
+
+def compute_haa_targets(
+    close_panel: Dict[str, pd.Series],
+    *,
+    offensive: List[str],
+    defensive: List[str],
+    canary: str,
+    top_n: int = 4,
+    leverage: float = 1.0,
+) -> Dict[str, float]:
+    """Compute HAA target weights at the *last* bar of the provided close history.
+
+    This is the single source of truth for the HAA allocation decision, shared
+    by the backtest engine (``HAAEngine``) and the live paper trader
+    (``haa_papertrade``). It is a pure function: it looks only at the adjusted
+    close history up to and including the final row of each series (no
+    look-ahead) and returns the target weight dict for that month-end.
+
+    Args:
+        close_panel: Dict[symbol, pd.Series] of dividend/split-adjusted close
+            prices. Each series must share a common DatetimeIndex and end at the
+            decision bar *t* (the caller is responsible for slicing so the last
+            element is bar t — anything after t must be excluded). Series may be
+            shorter than _MIN_BARS, in which case insufficient-history rules apply.
+        offensive: Offensive (risk-on) tickers.
+        defensive: Defensive (risk-off) tickers. Best 13612W wins.
+        canary: Canary ticker (e.g. "TIP"). When its 13612W <= 0, go fully defensive.
+        top_n: Number of offensive slots (default 4 per HAA Balanced).
+        leverage: Gross exposure multiplier applied to the unlevered weights.
+            Default 1.0 returns weights summing to 1.0. With leverage > 1.0 the
+            returned weights sum to ``leverage`` (the backtest engine instead
+            keeps leverage=1.0 here and applies leverage when sizing quantities,
+            so both paths produce identical exposure).
+
+    Returns:
+        Dict[symbol, weight]. Unlevered weights sum to 1.0 (or {} if the canary
+        has insufficient history). Multiplied by ``leverage`` if leverage != 1.0.
+    """
+
+    # t_loc is the position of the final (decision) bar within each series.
+    def mom(sym: str) -> Optional[float]:
+        if sym not in close_panel:
+            return None
+        s = close_panel[sym]
+        if len(s) == 0:
+            return None
+        return _compute_13612w(s, len(s) - 1)
+
+    # --- Canary check ---
+    canary_mom = mom(canary)
+    if canary_mom is None:
+        # Insufficient history — caller decides (stay in cash / first defensive).
+        return {}
+
+    # --- Best defensive asset ---
+    def best_defensive() -> str:
+        """Pick defensive asset with highest 13612W momentum (or first if tied/None)."""
+        best_sym = defensive[0]
+        best_val: float = float("-inf")
+        for sym in defensive:
+            m = mom(sym)
+            if m is not None and m > best_val:
+                best_val = m
+                best_sym = sym
+        return best_sym
+
+    weights: Dict[str, float] = {}
+
+    # --- Risk-off path: canary 13612 <= 0 ---
+    if canary_mom <= 0:
+        safe = best_defensive()
+        weights = {safe: 1.0}
+    else:
+        # --- Risk-on path ---
+        scores: List[Tuple[str, float]] = []
+        for sym in offensive:
+            m = mom(sym)
+            if m is not None:
+                scores.append((sym, m))
+
+        scores_sorted = sorted(scores, key=lambda x: x[1], reverse=True)
+        top_candidates = scores_sorted[:top_n]
+
+        safe_sym = best_defensive()
+        per_slot = 1.0 / top_n
+
+        for sym, score in top_candidates:
+            if score <= 0:
+                # Per-asset absolute filter: redirect this slot to best defensive.
+                weights[safe_sym] = weights.get(safe_sym, 0.0) + per_slot
+            else:
+                weights[sym] = weights.get(sym, 0.0) + per_slot
+
+        # Any unfilled slots (if len(top_candidates) < top_n) go to defensive.
+        unfilled = top_n - len(top_candidates)
+        if unfilled > 0:
+            weights[safe_sym] = weights.get(safe_sym, 0.0) + unfilled * per_slot
+
+    if leverage != 1.0:
+        weights = {sym: w * leverage for sym, w in weights.items()}
+
+    return weights
+
+
 class HAAEngine:
     """HAA "Balanced" monthly rotation engine.
 
@@ -295,69 +403,29 @@ class HAAEngine:
     ) -> Dict[str, float]:
         """Compute HAA target weights at bar t_loc using only historical closes.
 
+        Delegates to the shared pure ``compute_haa_targets`` so the backtest and
+        the live paper trader use byte-for-byte identical allocation logic.
+        Leverage is intentionally NOT applied here (passed as 1.0); the engine
+        applies leverage downstream in ``_compute_target_quantities`` when sizing
+        quantities, preserving the established backtest behaviour.
+
         Returns:
             Dict[symbol, weight] summing to 1.0.
         """
-
-        def mom(sym: str) -> Optional[float]:
-            if sym not in panel:
-                return None
-            return _compute_13612w(panel[sym]["close"], t_loc)
-
-        # --- Canary check ---
-        canary_mom = mom(self.canary)
-        if canary_mom is None:
-            # Insufficient history — stay in first defensive asset or cash
-            return {}
-
-        # --- Best defensive asset ---
-        def best_defensive() -> str:
-            """Pick defensive asset with highest 13612W momentum (or first if tied/None)."""
-            best_sym = self.defensive[0]
-            best_val: float = float("-inf")
-            for sym in self.defensive:
-                m = mom(sym)
-                if m is not None and m > best_val:
-                    best_val = m
-                    best_sym = sym
-            return best_sym
-
-        # --- Risk-off path: TIP 13612 <= 0 ---
-        if canary_mom <= 0:
-            safe = best_defensive()
-            return {safe: 1.0}
-
-        # --- Risk-on path ---
-        # Score all offensive assets
-        scores: List[Tuple[str, float]] = []
-        for sym in self.offensive:
-            m = mom(sym)
-            if m is not None:
-                scores.append((sym, m))
-
-        # Sort descending, pick top_n
-        scores_sorted = sorted(scores, key=lambda x: x[1], reverse=True)
-        top_candidates = scores_sorted[: self.top_n]
-
-        # Per-asset absolute filter: if top candidate's 13612 <= 0, replace its slot
-        # with best defensive
-        safe_sym = best_defensive()
-        per_slot = 1.0 / self.top_n
-        weights: Dict[str, float] = {}
-
-        for sym, score in top_candidates:
-            if score <= 0:
-                # Absolute filter triggered: redirect this slot to best defensive
-                weights[safe_sym] = weights.get(safe_sym, 0.0) + per_slot
-            else:
-                weights[sym] = weights.get(sym, 0.0) + per_slot
-
-        # Any unfilled slots (if len(top_candidates) < top_n) go to defensive
-        unfilled = self.top_n - len(top_candidates)
-        if unfilled > 0:
-            weights[safe_sym] = weights.get(safe_sym, 0.0) + unfilled * per_slot
-
-        return weights
+        # Slice each close series to [.. t_loc] (inclusive) so the final element
+        # is the decision bar t. No look-ahead beyond t.
+        close_panel: Dict[str, pd.Series] = {
+            sym: panel[sym]["close"].iloc[: t_loc + 1]
+            for sym in panel
+        }
+        return compute_haa_targets(
+            close_panel,
+            offensive=self.offensive,
+            defensive=self.defensive,
+            canary=self.canary,
+            top_n=self.top_n,
+            leverage=1.0,
+        )
 
     def _compute_target_quantities(
         self,
