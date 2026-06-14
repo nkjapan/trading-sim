@@ -1,0 +1,14 @@
+ticker: SPY
+strategy: ma_regime
+strategy_params: {ma_window: 200}
+leverage: 2.0
+borrow_rate_annual: 0.05
+start: "2008-01-01"
+end: "2026-06-14"
+interval: 1d
+data_source: yfinance
+fallback_to_synthetic: true
+initial_cash: 100000
+commission_bps: 1.0
+slippage_bps: 2.0
+output_dir: examples/leverage

@@ -417,6 +417,95 @@ python -m trading_sim.news_brief --tickers AAPL MSFT SPY
 
 ---
 
+## レバレッジ検証（リスク管理・SPY比較）
+
+レバレッジをかけた戦略が **生リターン（CAGR）でSPY buy&holdを上回れるか** を正直に検証するモジュールです。シミュレーション専用、実発注なし。
+
+### 3者比較（レバレッジ戦略 / ノーレバ / SPY）
+
+```bash
+python -m trading_sim.leverage_backtest --config configs/leverage.yaml
+```
+
+出力: `examples/leverage/` に equity CSV・trades CSV・metrics CSV と3者重ね描きPNG。
+
+### OOS walk-forward検証
+
+```bash
+python -m trading_sim.leverage_backtest --config configs/leverage.yaml --walkforward
+```
+
+`leverage∈{1.5, 2.0, 3.0}` × `ma_window∈{100, 200}` をIS期間で最適化（objective=CAGR）し、OOS期間でSPYと比較。
+
+### 実データ結果（SPY、2008-01-01〜2026-06-14）
+
+**3者比較（ma_regime(200)×2.0 / ×1.0 / SPY buy&hold）**
+
+| 指標 | ma_regime×2.0（レバ） | ma_regime×1.0（ノーレバ） | SPY buy&hold |
+|------|----------------------|--------------------------|-------------|
+| CAGR | +8.99% | +7.15% | +9.26% |
+| 総リターン | +388.82% | +257.44% | +411.71% |
+| Max Drawdown | **-41.40%** | -22.46% | -53.01% |
+| Sharpe | 0.49 | 0.66 | 0.55 |
+| wiped_out | False | False | False |
+
+**結論:**
+- `レバ2.0×ma_regime CAGR 8.99% vs SPY CAGR 9.26% → LOSES`（借入コスト・手数料・スリッページで押し下げ）
+- ノーレバ戦略も CAGR では SPY に負ける。
+- **Max DD はレバレッジで -41.40% と大幅悪化**（SPY -53.01% よりはマシだが、ノーレバ -22.46% の約1.8倍）
+
+**OOS walk-forward結果（5年IS→2年OOS、3ウィンドウ）**
+
+| OOSウィンドウ | 最良レバ | 最良MA | IS CAGR | OOS戦略 | OOS SPY | 判定 |
+|---|---|---|---|---|---|---|
+| 2012-12-31→2014-12-31 | 3.0x | 100 | 8.91% | -0.73% | 19.64% | LOSES |
+| 2017-12-31→2019-12-31 | 3.0x | 200 | 9.22% | -2.11% | 9.29% | LOSES |
+| 2022-12-31→2024-12-30 | 1.5x | 100 | 3.10% | 24.80% | 24.84% | LOSES |
+
+**集計OOS: 戦略CAGR 3.24% vs SPY CAGR 8.47% → LOSES**
+**OOS Max DD: 戦略 -44.47% vs SPY -20.18%**
+
+> OOS結論: 最適化されたレバレッジパラメータはサンプル外でSPYに一貫して負ける。最大DDも大幅悪化。レバレッジは過剰最適化されやすく、実運用では期待されるアルファを生まない。
+
+### バイアス安全性
+
+| 項目 | 実装 |
+|------|------|
+| 約定タイミング | bar-t closeのシグナル → bar-(t+1) openで約定（先読みバイアスなし） |
+| 借入コスト | `cash < 0` の場合のみ日割り (`borrow_rate_annual / periods_per_year`) を適用 |
+| 破産処理 | `equity <= 0` でポジション強制クローズ、以降フラット。`wiped_out: True` をmetricsに記録 |
+
+### 設定ファイル（`configs/leverage.yaml`）
+
+```yaml
+ticker: SPY
+strategy: ma_regime
+strategy_params: {ma_window: 200}
+leverage: 2.0
+borrow_rate_annual: 0.05
+start: "2008-01-01"
+end: "2026-06-14"
+interval: 1d
+data_source: yfinance
+fallback_to_synthetic: true
+initial_cash: 100000
+commission_bps: 1.0
+slippage_bps: 2.0
+output_dir: examples/leverage
+```
+
+### モジュール構成
+
+| ファイル | 内容 |
+|----------|------|
+| `trading_sim/leverage.py` | `run_leveraged_backtest()` — 借入コスト・wipeout処理付き、bias-safe |
+| `trading_sim/leverage_backtest.py` | 3者比較CLI + walk-forward OOS検証 |
+| `configs/leverage.yaml` | サンプル設定 |
+
+> **安全性注記:** leverage.py / leverage_backtest.py は実発注を一切行いません。外部ブローカーAPIのimport・接続・発注呼び出しはありません。
+
+---
+
 ## 戦略追加方法
 
 1. `trading_sim/strategy.py` で `Strategy` を継承します。
