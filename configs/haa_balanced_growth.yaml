@@ -1,0 +1,15 @@
+# HAA Balanced-Growth: テック集中を抑えた分散版。
+# 攻めは"1資産=異なる露出"。グロース(QQQ)は1枠のみ＝上位4均等で最大25%に制限。
+offensive: [SPY, QQQ, IWM, VEA, VWO, VNQ, DBC, GLD, IEF, TLT]
+defensive: [BIL, IEF]
+canary: TIP
+benchmarks: [SPY, QQQ]
+start: "2008-01-01"
+end: "2026-06-14"
+interval: 1d
+data_source: yfinance
+fallback_to_synthetic: true
+initial_cash: 100000
+commission_bps: 1.0
+slippage_bps: 2.0
+output_dir: examples/haa_balanced_growth
