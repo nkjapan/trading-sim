@@ -27,6 +27,23 @@ from trading_sim.config import load_yaml_config
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_WEBHOOK_FILE = Path.home() / ".config" / "haa" / "slack_webhook.txt"
+DEFAULT_BASELINE_FILE = Path.home() / ".config" / "haa" / "live_baseline.json"
+
+
+def _load_baseline() -> Optional[Dict[str, Any]]:
+    """Read the go-live baseline {equity, timestamp} recorded at deployment.
+
+    This separates genuine live paper-trading performance (since go-live) from
+    the warmup backfill (a backtest over historical data) that the engine
+    reconstructs on first run. Without it we must NOT present the backfilled
+    inception figure as live performance.
+    """
+    if DEFAULT_BASELINE_FILE.exists():
+        try:
+            return json.loads(DEFAULT_BASELINE_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+    return None
 
 
 def _resolve_state_path(config: Dict[str, Any]) -> Path:
@@ -88,13 +105,25 @@ def build_summary(state: Dict[str, Any]) -> Dict[str, Any]:
         holdings.append((sym, float(data.get("weight", 0.0)), float(data.get("market_value", 0.0))))
     holdings.sort(key=lambda x: -x[1])
 
+    # Honest live-vs-backtest separation. The inception figure includes the
+    # warmup backfill (a backtest), so it is NOT live performance. If a go-live
+    # baseline exists, report the genuine since-go-live return separately.
+    baseline = _load_baseline()
+    live_return_pct: Optional[float] = None
+    live_since: Optional[str] = None
+    if baseline and float(baseline.get("equity", 0)) > 0:
+        live_return_pct = (cur_eq / float(baseline["equity"]) - 1.0) * 100.0
+        live_since = str(baseline.get("timestamp", ""))[:10]
+
     return {
         "empty": False,
         "equity": cur_eq,
         "cash": float(latest["cash"]),
         "leverage": float(state.get("leverage", 1.0)),
         "day_return_pct": day_ret,
-        "total_return_pct": total_ret,
+        "backtest_return_pct": total_ret,  # warmup backfill = backtest, NOT live
+        "live_return_pct": live_return_pct,
+        "live_since": live_since,
         "max_dd_pct": mdd,
         "current_dd_pct": cur_dd,
         "regime": state.get("current_regime", "n/a"),
@@ -112,18 +141,23 @@ def format_slack_message(s: Dict[str, Any]) -> Dict[str, Any]:
 
     arrow = "🟢" if s["day_return_pct"] >= 0 else "🔴"
     regime_emoji = "🟢" if str(s["regime"]).upper() == "RISK-ON" else "🛡️"
-    holdings_lines = "\n".join(
-        f"   • {sym}  {w*100:.0f}%" for sym, w, _ in s["holdings"]
-    ) or "   • (全て現金)"
+    holdings_lines = " / ".join(f"{sym} {w*100:.0f}%" for sym, w, _ in s["holdings"]) or "全て現金"
+
+    # Live performance line — only present if a go-live baseline exists.
+    if s.get("live_return_pct") is not None:
+        live_line = f"・ライブ稼働来（{s['live_since']}〜）: {s['live_return_pct']:+.2f}%\n"
+    else:
+        live_line = "・ライブ稼働来: 計測開始直後（ベースライン記録待ち）\n"
 
     text = (
-        f"*📈 HAA 運用レポート（{s['as_of'][:10]}）*  _シミュレーション／実発注なし_\n"
-        f"{arrow} *当日リターン: {s['day_return_pct']:+.2f}%*\n"
-        f"・評価額: ${s['equity']:,.0f}（レバ{s['leverage']:.1f}x）\n"
-        f"・インセプション来: {s['total_return_pct']:+.1f}%\n"
-        f"・最大DD: {s['max_dd_pct']:.1f}%  / 現在DD: {s['current_dd_pct']:.1f}%\n"
+        f"*📈 HAA ペーパー運用レポート（{s['as_of'][:10]}）*\n"
+        f"_シミュレーション・実発注なし／実資金ではありません_\n"
+        f"{arrow} *本日: {s['day_return_pct']:+.2f}%*\n"
+        f"{live_line}"
         f"・レジーム: {regime_emoji} {s['regime']}  / 直近リバランス: {s['last_rebalance_month']}\n"
-        f"・保有（{len(s['holdings'])}銘柄）:\n{holdings_lines}"
+        f"・現在の配分（{len(s['holdings'])}銘柄）: {holdings_lines}\n"
+        f"・仮想評価額: ${s['equity']:,.0f}（レバ{s['leverage']:.1f}x）\n"
+        f"_※参考: 戦略のバックテスト実績（warmup期間含む・ライブ実績ではない） {s['backtest_return_pct']:+.1f}% / 最大DD {s['max_dd_pct']:.1f}%_"
     )
     return {"text": text}
 
