@@ -1,0 +1,19 @@
+# Harry Browne Permanent Portfolio
+# 25% each: stocks / long bonds / gold / cash
+symbols: [SPY, TLT, GLD, BIL]
+weights:
+  SPY: 0.25
+  TLT: 0.25
+  GLD: 0.25
+  BIL: 0.25
+strategy: buy_and_hold
+start: "2008-01-01"
+end: "2026-06-14"
+interval: 1d
+data_source: yfinance
+fallback_to_synthetic: true
+initial_cash: 100000
+commission_bps: 1.0
+slippage_bps: 2.0
+rebalance: monthly
+output_dir: examples/presets/permanent_portfolio

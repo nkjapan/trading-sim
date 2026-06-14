@@ -1,0 +1,23 @@
+# Turtle / Donchian Channel Trend-Following
+# Diversified across stocks, gold, commodities, bonds
+# Entry: 50-bar high breakout; Exit: 25-bar low breakdown
+symbols: [SPY, GLD, DBC, TLT]
+weights:
+  SPY: 0.25
+  GLD: 0.25
+  DBC: 0.25
+  TLT: 0.25
+strategy: donchian_breakout
+strategy_params:
+  entry_window: 50
+  exit_window: 25
+start: "2008-01-01"
+end: "2026-06-14"
+interval: 1d
+data_source: yfinance
+fallback_to_synthetic: true
+initial_cash: 100000
+commission_bps: 1.0
+slippage_bps: 2.0
+rebalance: weekly
+output_dir: examples/presets/turtle_trend

@@ -1,0 +1,18 @@
+# News brief config.
+# IMPORTANT: News data is a CURRENT SNAPSHOT from yfinance Ticker.news.
+# Historical replay is NOT possible. Do NOT use news signals in backtests.
+# Headlines are scored by mechanical word-matching only (not LLM/AI).
+#
+# Run:
+#   python -m trading_sim.news_brief --config configs/news.yaml
+
+# Watchlist of tickers to fetch headlines for.
+watchlist:
+  - AAPL
+  - MSFT
+  - SPY
+  - NVDA
+  - TSLA
+
+# Maximum number of headlines to display per ticker (yfinance typically returns ~10).
+max_headlines: 8

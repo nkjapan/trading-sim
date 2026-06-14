@@ -1,0 +1,427 @@
+# trading-sim
+
+米国株/ETF向けの **シミュレーション専用** 売買シミュレーターです。バックテスト（過去データ）とペーパートレード（最新価格を使った仮想売買）に対応します。
+
+> **安全性注記:** このツールは実発注を一切行いません。外部ブローカーAPIの import・接続・発注呼び出しはありません。ペーパートレードは仮想残高・仮想ポジション・仮想取引履歴をローカル JSON に保存するだけです。
+
+## 概要
+
+- データ取得: 無料の `yfinance`
+- ローカルキャッシュ: 同一パラメータのOHLCVはCSVキャッシュから再利用
+- 戦略: `Strategy.generate_signals(df)` で `1=ロング保有`, `0=ノーポジション`
+- 共有エンジン: バックテストとペーパートレードが同じ `SimulationEngine` / `Portfolio` / 約定・損益計算を利用
+- 約定モデル: シグナル発生足の **次の足の始値** で約定（先読みバイアス回避）
+- 対応ポジション: 単一銘柄・現物ロングのみ
+- サンプル戦略:
+  - `sma_cross`: 短期SMA > 長期SMAでロング、下回りでクローズ
+  - `rsi_threshold`: RSIが買い閾値未満でロング、売り閾値超でクローズ
+  - `ma_regime`: close > SMA(ma_window) のバーでロング（長期トレンド・レジームフィルタ）
+  - `momentum`: 過去 lookback バーのリターンが threshold 超でロング（時系列モメンタム）
+  - `buy_and_hold`: 常にロング（静的配分のベースライン）
+  - `donchian_breakout`: Turtle/Donchian チャネル。`entry_window` 本高値ブレイクでエントリー、`exit_window` 本安値ブレイクでエグジット（ステートフル、ロングのみ）
+  - `macro_regime`: マクロ経済レジーム。イールドカーブ・VIX・トレンドの3条件で「リスクオン = ロング / リスクオフ = フラット」（`macro_backtest.py` で単体比較可能）
+
+## セットアップ
+
+```bash
+cd trading-sim
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+## バックテスト実行例
+
+```bash
+python -m trading_sim.backtest --config configs/backtest.yaml
+```
+
+実行後、`examples/` に以下が生成されます。
+
+- `equity_curve.csv`
+- `equity_curve.png`
+- `trades.csv`
+- `metrics.csv`
+
+`configs/backtest.yaml` の主な項目:
+
+- `ticker`: 例 `AAPL`, `SPY`, `QQQ`
+- `start` / `end`: バックテスト期間
+- `interval`: yfinanceの足種（例 `1d`, `1h`, `15m`）
+- `strategy`: `sma_cross` または `rsi_threshold`
+- `strategy_params`: 戦略パラメータ
+- `initial_cash`, `allocation_pct`, `commission_bps`, `slippage_bps`
+
+ネットワーク不通の検証用に、`data_source: synthetic` または `fallback_to_synthetic: true` を使うと合成OHLCVで一連の処理を確認できます。
+
+## ペーパートレード実行例
+
+```bash
+python -m trading_sim.papertrade --config configs/papertrade.yaml
+```
+
+ポーリング間隔をCLIで上書きする例:
+
+```bash
+python -m trading_sim.papertrade --config configs/papertrade.yaml --interval-seconds 30
+```
+
+ペーパートレードも実発注は行いません。最新足を `yfinance` で取得し、同じ `SimulationEngine` に供給して仮想売買します。状態は `examples/papertrade_state.json` に保存され、再起動時に復元されます。終了は `Ctrl-C` で安全に行えます。
+
+## ディレクトリ説明
+
+```text
+trading-sim/
+  trading_sim/
+    __init__.py      # パッケージ定義と安全性注記
+    data.py          # yfinance OHLCV取得、CSVキャッシュ、合成OHLCV
+    strategy.py      # Strategy基底クラス、SMAクロス、RSI閾値、レジストリ
+    engine.py        # 共有SimulationEngine、Portfolio、次足始値約定、JSON状態保存
+    metrics.py       # 総リターン/CAGR/勝率/最大DD/シャープ/取引回数
+    backtest.py      # バックテストCLI、レポート保存
+    papertrade.py    # ペーパートレードCLI、ローカルJSON永続化
+  configs/
+    backtest.yaml
+    papertrade.yaml
+  examples/          # エクイティカーブCSV/PNG、取引履歴CSV、papertrade_state.json
+  cache/             # yfinanceデータのCSVキャッシュ（実行時作成）
+  requirements.txt
+  README.md
+```
+
+## ポートフォリオ・バックテスト実行例
+
+複数銘柄の静的ウェイト・リバランス戦略をシミュレーションします。
+
+```bash
+python -m trading_sim.portfolio_backtest --config configs/portfolio.yaml
+```
+
+オフライン検証（合成データ）:
+
+```bash
+# configs/portfolio.yaml をコピーし data_source を synthetic に変更してから実行
+cp configs/portfolio.yaml /tmp/portfolio_synth.yaml
+# /tmp/portfolio_synth.yaml の data_source: yfinance を data_source: synthetic に変更
+.venv/bin/python -m trading_sim.portfolio_backtest --config /tmp/portfolio_synth.yaml
+```
+
+実行後、`examples/portfolio/` に以下が生成されます。
+
+- `portfolio_equity.csv` — タイムスタンプ・キャッシュ・エクイティ・銘柄別ウェイト/数量
+- `portfolio_equity.png` — エクイティカーブ（matplotlib）
+- `portfolio_trades.csv` — 各リバランス約定の詳細（銘柄/売買/数量/約定価格/手数料/実現損益）
+- `portfolio_metrics.csv` — 総リターン/CAGR/勝率/最大DD/シャープ/取引回数
+
+`configs/portfolio.yaml` の主な項目:
+
+| キー | 説明 |
+|------|------|
+| `symbols` | 銘柄リスト（例: `[SPY, GLD, BTC-USD, TLT]`） |
+| `weights` | 銘柄ごとの目標ウェイト（合計 <= 1.0） |
+| `strategy` | 全銘柄共通戦略（`buy_and_hold` / `sma_cross` / `rsi_threshold`） |
+| `per_symbol_strategy` | 銘柄ごとに戦略を上書き（任意） |
+| `start` / `end` | バックテスト期間 |
+| `interval` | 足種（例: `1d`） |
+| `data_source` | `yfinance`（実データ）または `synthetic`（合成） |
+| `fallback_to_synthetic` | yfinance 失敗時に合成へフォールバックするか |
+| `initial_cash` | 初期資金 |
+| `commission_bps` | 片道手数料（ベーシスポイント） |
+| `slippage_bps` | スリッページ（ベーシスポイント） |
+| `rebalance` | リバランス頻度: `none` / `daily` / `weekly` / `monthly` |
+| `rebalance_threshold_pct` | この%未満の乖離はリバランスをスキップ |
+| `output_dir` | 出力先ディレクトリ（プロジェクトルートからの相対パスまたは絶対パス） |
+
+> **安全性注記:** `portfolio_backtest` は実発注を一切行いません。全約定は次足始値での仮想約定です。
+
+## マルチアセット・ペーパートレード
+
+複数銘柄のリバランス戦略をリアルタイム（仮想）で継続実行します。状態はローカルJSONに永続化され、再起動時に自動復元されます。
+
+```bash
+python -m trading_sim.portfolio_papertrade --config configs/portfolio_papertrade.yaml
+```
+
+合成データによるスモークテスト（1イテレーションで終了）:
+
+```bash
+# 設定ファイルをコピーし data_source: synthetic, state_path を /tmp に変更して実行
+cp configs/portfolio_papertrade.yaml /tmp/pp_synth.yaml
+# data_source と state_path を書き換えてから:
+.venv/bin/python -m trading_sim.portfolio_papertrade --config /tmp/pp_synth.yaml --once
+```
+
+`--once` フラグ: 1イテレーションのみ処理してJSONを保存、終了。CI/スモークテストに便利。
+
+主な設定項目（`configs/portfolio_papertrade.yaml`）:
+
+| キー | 説明 |
+|------|------|
+| `symbols` | 銘柄リスト（例: `[SPY, GLD, BTC-USD, TLT]`） |
+| `weights` | 銘柄ごとの目標ウェイト（合計 <= 1.0） |
+| `strategy` | 全銘柄共通戦略（`buy_and_hold` / `sma_cross` 等） |
+| `per_symbol_strategy` | 銘柄ごとに戦略を上書き（任意） |
+| `lookback_days` | 取得する過去データ日数 |
+| `data_source` | `yfinance`（実データ）または `synthetic`（合成） |
+| `fallback_to_synthetic` | yfinance 失敗時に合成へフォールバック |
+| `rebalance` | リバランス頻度: `none` / `daily` / `weekly` / `monthly` |
+| `rebalance_threshold_pct` | この%未満の乖離はリバランスをスキップ |
+| `state_path` | 状態保存先JSONパス |
+| `interval_seconds` | ポーリング間隔（秒） |
+
+状態ファイル（`examples/portfolio_papertrade_state.json`）には仮想現金・ポジション・取引履歴・エクイティカーブが保存されます。終了は `Ctrl-C` で安全に行えます。
+
+> **安全性注記:** `portfolio_papertrade` は実発注を一切行いません。外部ブローカーAPIのimport・接続・発注呼び出しはありません。
+
+## 検証（Validation）— 過剰最適化対策
+
+パラメータを過去データにフィットさせて自分を騙していないか（カーブフィッティング）を確認する仕組みです。
+
+### 利用可能なモード
+
+| モード | 説明 |
+|--------|------|
+| `sweep` | param_grid の全組み合わせをバックテストし、objective でソートした表を返す |
+| `split` | in-sample 期間で sweep → 最良パラメータを out-of-sample 期間で評価し、verdict を出す |
+| `walkforward` | 期間をローリングして train→sweep→test を繰り返し、OOS equity curve を連結する |
+
+### 実行例
+
+```bash
+# configs/validate.yaml を使って split 検証
+python -m trading_sim.validate --config configs/validate.yaml
+
+# 合成データで オフライン smoke test
+cp configs/validate.yaml /tmp/validate_synth.yaml
+# data_source を synthetic に変更してから実行
+.venv/bin/python -m trading_sim.validate --config /tmp/validate_synth.yaml
+```
+
+`configs/validate.yaml` の主な項目:
+
+| キー | 説明 |
+|------|------|
+| `mode` | `sweep` / `split` / `walkforward` |
+| `strategy` | 検証対象の戦略名 |
+| `param_grid` | パラメータ名→値リストのマップ（全組み合わせを試す） |
+| `objective` | 最適化・判定基準となるメトリクス名（例: `sharpe`） |
+| `split_date` | split モードの境界日（IS/OOS の分割点） |
+| `train_years` / `test_years` | walkforward のウィンドウ幅（年） |
+| `output_dir` | 結果の保存先 |
+
+### 出力ファイル
+
+- **sweep**: `sweep_results.csv`
+- **split**: `split_results.csv`
+- **walkforward**: `walkforward_steps.csv`, `oos_equity.csv`, `oos_equity.png`, `oos_metrics.csv`
+
+### Verdict（split モード）
+
+| 判定 | 条件（OOS/IS の objective 比） |
+|------|-------------------------------|
+| `ROBUST` | 80% 以上 |
+| `DEGRADED` | 50〜80% |
+| `LIKELY OVERFIT` | 50% 未満 |
+
+---
+
+## 有名投資家プリセット
+
+`configs/presets/` に 4 つのプリセット設定が含まれています。`compare_presets.py` で一括実行・比較できます。
+
+```bash
+python -m trading_sim.compare_presets
+```
+
+結果は `examples/presets/comparison.csv` に保存され、個別の equity/trades/metrics も `examples/presets/<名前>/` に出力されます。
+
+| プリセット名 | 手法 | 出典 | 概要 |
+|---|---|---|---|
+| `permanent_portfolio` | 恒久ポートフォリオ | Harry Browne（1981） | 株/長期債/金/現金を均等 25% ずつ保有し月次リバランス |
+| `all_weather` | オールウェザー | Ray Dalio / Bridgewater | 4 つの経済環境（成長/後退×インフレ/デフレ）をリスクパリティでカバー |
+| `meb_faber_gtaa` | GTAA（グローバル戦術的配分） | Meb Faber（2006） | 5 資産クラスを均等配分し、200 日 SMA を下回った資産はキャッシュへ退避 |
+| `turtle_trend` | タートル／Donchian ブレイクアウト | Richard Dennis（1983） | 50 本高値ブレイクでエントリー、25 本安値ブレイクでエグジット（週次判定） |
+
+各プリセットを個別実行する場合:
+
+```bash
+python -m trading_sim.portfolio_backtest --config configs/presets/permanent_portfolio.yaml
+python -m trading_sim.portfolio_backtest --config configs/presets/all_weather.yaml
+python -m trading_sim.portfolio_backtest --config configs/presets/meb_faber_gtaa.yaml
+python -m trading_sim.portfolio_backtest --config configs/presets/turtle_trend.yaml
+```
+
+---
+
+## モメンタム・ローテーション・エンジン (GEM / Dual Momentum)
+
+Antonacci の Global Equity Momentum (GEM) をはじめ、相対モメンタム上位 N 資産への動的ローテーションをシミュレーションします。
+
+```bash
+python -m trading_sim.rotation_backtest --config configs/dual_momentum.yaml
+```
+
+OOS（アウト・オブ・サンプル）walk-forward 検証:
+
+```bash
+python -m trading_sim.rotation_backtest --config configs/dual_momentum.yaml --walkforward
+```
+
+### 設定ファイル例
+
+| ファイル | 説明 |
+|----------|------|
+| `configs/dual_momentum.yaml` | Antonacci GEM: SPY/EFA を相対モメンタムで選択、絶対モメンタム未満なら AGG へ |
+| `configs/rotation_topn.yaml` | 6 資産（SPY/EFA/EEM/VNQ/GLD/DBC）から上位 3 つを均等保有 |
+
+### 主な設定項目
+
+| キー | 説明 |
+|------|------|
+| `risk_assets` | 攻めの資産リスト（例: `[SPY, EFA]`） |
+| `safe_asset` | 守りの資産（例: `AGG`） |
+| `risk_free_symbol` | 絶対モメンタム基準（例: `BIL`）。`null` なら 0% 閾値 |
+| `lookback_days` | モメンタム計測期間（例: `252` = 約 12 ヶ月） |
+| `top_n` | 相対モメンタム上位何資産を保有するか |
+| `abs_momentum` | `true` で絶対モメンタムフィルタ有効 |
+| `rebalance` | `monthly` または `weekly` |
+
+### GEM 実データ結果サマリー（2008-01-01 〜 2026-06-14）
+
+| 指標 | GEM戦略 | SPY買い持ち |
+|------|---------|------------|
+| CAGR | +5.31% | +9.26% |
+| MaxDD | -34.10% | -53.00% |
+| Sharpe | 0.41 | 0.55 |
+| 取引回数 | 41 | — |
+
+**結論: CAGR ではSPYに負けるが、MaxDD は約19pp低く防御性は高い。**
+
+### OOS walk-forward 結論
+
+| | IS（2008-2017） | OOS（2017-2026） |
+|--|----------------|-----------------|
+| 最良lookback | 378日 | — |
+| CAGR | +4.56% | +9.01% |
+| SPY CAGR | — | +13.33% |
+| OOS判定 | — | **LOSES TO SPY** |
+
+OOS期間（2017〜2026）はSPYの強烈なブル相場が続いたため、GEMはCAGR+9.01%ながらSPY+13.33%に届かず。ただし MaxDD は同等（-34.1%）でリスク調整後は遜色ない。
+
+> **安全性注記:** `rotation_backtest` は実発注を一切行いません。全約定は次足始値での仮想約定です。
+
+---
+
+## マクロ経済レジーム（バックテスト可能）
+
+マクロ指標から「リスクオン/リスクオフ」レジームを判定し、戦略シグナルとして利用できます。
+
+### データソースと取得可能系列
+
+| 系列 | ソース | 内容 |
+|------|--------|------|
+| VIX | yfinance `^VIX` | CBOE ボラティリティ指数（バックテスト可） |
+| TNX | yfinance `^TNX` | 米10年金利 (%) |
+| IRX | yfinance `^IRX` | 13週Tビル金利 (%) |
+| TYX | yfinance `^TYX` | 米30年金利 (%) |
+| DXY | yfinance `DX-Y.NYB` | ドル指数 |
+| OIL | yfinance `CL=F` | 原油先物 |
+| T10Y2Y | FRED（pandas_datareader） | 10年-2年金利差（逆イールド判定） |
+| UNRATE | FRED | 失業率（月次→日次ffill） |
+| CPIAUCSL | FRED | CPI（月次→日次ffill） |
+| FEDFUNDS | FRED | FF金利 |
+
+> `pandas_datareader` がインストールされていない、またはFREDへのネットワークが届かない場合は yfinance 系列のみで動作します（警告ログを出力）。
+
+### レジーム判定ロジック（ルールベース・説明可能）
+
+3条件を評価し、「リスクオン度」= 該当条件数 / 評価できた条件数：
+
+1. **イールドカーブ**: T10Y2Y >= 0（正常カーブ = リスクオン）。FRED非取得時は `TNX - IRX` で代替。
+2. **ボラ**: VIX < VIX の200日移動平均（低VIX = 落ち着いた市場 = リスクオン）。
+3. **トレンド**: バックテスト対象銘柄の終値 > 200日SMA（上昇トレンド = リスクオン）。
+
+全条件は **当日までの過去データのみ** 使用（先読みバイアスなし）。
+
+### 実行例
+
+```bash
+# SPY vs buy-and-hold 比較
+python -m trading_sim.macro_backtest --config configs/macro_regime.yaml
+```
+
+### 実データ結果（SPY、2010-01-01〜2026-06-14）
+
+| 指標 | macro_regime | buy_and_hold | 差分 |
+|------|-------------|-------------|------|
+| CAGR | +7.33% | +12.11% | -4.78pp |
+| MaxDD | -20.06% | -34.10% | +14.04pp（リスク低減） |
+| Sharpe | 0.69 | 0.75 | -0.07 |
+| 取引回数 | 100 | 0 | — |
+
+**結論: CAGR では SPY buy-and-hold に負ける。ただし最大ドローダウンを 14pp 抑制（防御的）。**
+yfinanceのみ使用（FRED T10Y2Y はタイムアウトのためTNX-IRXで代替）。
+
+### `macro_regime` 戦略パラメータ（configs/macro_regime.yaml）
+
+| キー | 説明 |
+|------|------|
+| `ticker` | バックテスト銘柄（例: `SPY`） |
+| `macro_start` | マクロデータ取得開始日（VIX200日MAの初期化のため開始の1年前を推奨） |
+| `use_fred` | FRED系列を取得するか |
+
+> **安全性注記:** `macro_backtest.py` は実発注を一切行いません。
+
+---
+
+## ニュース定性オーバーレイ（現時点スナップショット専用）
+
+> **重要な制約:**
+> - yfinance `Ticker.news` は**現時点のスナップショット**のみ返します。**過去の見出しを取得・再現する手段がありません。**
+> - そのためニュースは**バックテストには使用できません**（使用してはなりません）。
+> - このモジュールの用途は「今の市場状態の定性的な把握」のみです。
+> - **プロンプトインジェクション対策**: 見出しテキストはデータとして扱われ、固定語彙リストとの機械的パターンマッチのみ実施します。見出し中の指示・命令は一切実行しません。
+> - センチメントスコアは**投資助言ではありません**。
+
+### 実行例
+
+```bash
+python -m trading_sim.news_brief --config configs/news.yaml
+
+# ティッカーを直接指定
+python -m trading_sim.news_brief --tickers AAPL MSFT SPY
+```
+
+### 出力例（2026-06-14 スナップショット）
+
+```
+  AAPL  avg_sentiment=+0.25 [     +    ] (POSITIVE)
+    Headlines: 8  +2 pos  -0 neg  6 neutral
+
+  MSFT  avg_sentiment=+0.38 [     ++   ] (POSITIVE)
+    Headlines: 8  +3 pos  -0 neg  5 neutral
+```
+
+### モジュール構成
+
+| ファイル | 内容 |
+|----------|------|
+| `trading_sim/macro.py` | `fetch_macro_series()`, `compute_regime()` |
+| `trading_sim/news.py` | `fetch_headlines()`, `score_sentiment()` |
+| `trading_sim/macro_backtest.py` | マクロレジームvs buy-and-hold 比較CLI |
+| `trading_sim/news_brief.py` | ニュースbrief CLI |
+| `configs/macro_regime.yaml` | マクロバックテスト設定 |
+| `configs/news.yaml` | ニュースwatchlist設定 |
+
+> **安全性注記:** 追加したモジュールはすべて実発注を行いません。yfinance・pandas_datareader（FREDパブリックエンドポイント）でデータ取得のみ。
+
+---
+
+## 戦略追加方法
+
+1. `trading_sim/strategy.py` で `Strategy` を継承します。
+2. `generate_signals(df)` が `pd.Series` を返すようにします（`1=ロング`, `0=フラット`）。
+3. `register_strategy("your_name")(YourStrategy)` で登録します。
+4. YAMLの `strategy: your_name` と `strategy_params:` から利用できます。
+
+戦略は「どの足でロング/フラットにしたいか」だけを返し、約定価格・手数料・スリッページ・ポートフォリオ計算は共有エンジンが担当します。

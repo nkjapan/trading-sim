@@ -1,0 +1,23 @@
+# Meb Faber Global Tactical Asset Allocation (GTAA)
+# 5 asset classes, equal-weight 20% each, 200-day SMA timing filter
+# When an asset is below its 200-day MA, rotate to cash (signal=0 gates the weight)
+symbols: [SPY, EFA, IEF, VNQ, DBC]
+weights:
+  SPY: 0.20
+  EFA: 0.20
+  IEF: 0.20
+  VNQ: 0.20
+  DBC: 0.20
+strategy: ma_regime
+strategy_params:
+  ma_window: 200
+start: "2008-01-01"
+end: "2026-06-14"
+interval: 1d
+data_source: yfinance
+fallback_to_synthetic: true
+initial_cash: 100000
+commission_bps: 1.0
+slippage_bps: 2.0
+rebalance: monthly
+output_dir: examples/presets/meb_faber_gtaa

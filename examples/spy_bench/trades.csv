@@ -1,0 +1,2 @@
+timestamp,side,quantity,price,gross_value,fee,cash_after,position_after,realized_pnl,exit_reason
+2008-01-03T00:00:00,BUY,689,144.9389856628418,99862.961121698,9.9862961121698,127.05258218983363,689,0.0,signal

@@ -1,0 +1,31 @@
+# Macro-regime backtest config.
+# Simulation only — no real orders placed.
+#
+# This config compares SPY filtered by macro risk-on/risk-off regime
+# against a simple SPY buy-and-hold benchmark.
+#
+# Run:
+#   python -m trading_sim.macro_backtest --config configs/macro_regime.yaml
+
+# Price data
+ticker: SPY
+start: "2010-01-01"
+end: null          # null = fetch latest available from yfinance
+interval: 1d
+
+# Macro data window (should cover at least 200 extra days before backtest
+# start so VIX 200-day MA is initialised at backtest start)
+macro_start: "2009-01-01"
+
+# Include FRED series (T10Y2Y, UNRATE, CPIAUCSL, FEDFUNDS)?
+# Requires pandas_datareader. Set false to use yfinance-only proxies.
+use_fred: true
+
+# Portfolio assumptions
+initial_cash: 100000
+commission_bps: 1.0   # 1 bps = 0.01%
+slippage_bps: 2.0     # simulated adverse slippage
+
+# Data source: yfinance for real historical data, synthetic for offline tests
+data_source: yfinance
+fallback_to_synthetic: false

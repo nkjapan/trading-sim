@@ -1,0 +1,17 @@
+risk_assets: [SPY, EFA, EEM, VNQ, GLD, DBC]
+safe_asset: AGG
+risk_free_symbol: BIL
+lookback_days: 252
+top_n: 3
+abs_momentum: true
+rebalance: monthly
+start: "2008-01-01"
+end: "2026-06-14"
+interval: 1d
+data_source: yfinance
+fallback_to_synthetic: true
+initial_cash: 100000
+commission_bps: 1.0
+slippage_bps: 2.0
+rebalance_threshold_pct: 0.5
+output_dir: examples/rotation_topn

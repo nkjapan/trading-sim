@@ -1,0 +1,18 @@
+symbols: [SPY, GLD, BTC-USD, TLT]
+weights: {SPY: 0.4, GLD: 0.2, BTC-USD: 0.2, TLT: 0.2}
+strategy: buy_and_hold
+# per_symbol_strategy:        # optional — overrides strategy per symbol
+#   BTC-USD: momentum
+#   SPY: ma_regime
+strategy_params: {}
+interval: 1d
+lookback_days: 400
+data_source: yfinance
+fallback_to_synthetic: true
+initial_cash: 100000
+commission_bps: 1.0
+slippage_bps: 2.0
+rebalance: monthly
+rebalance_threshold_pct: 0.0
+state_path: examples/portfolio_papertrade_state.json
+interval_seconds: 3600

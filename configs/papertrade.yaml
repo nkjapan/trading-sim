@@ -1,0 +1,31 @@
+# Simulation-only papertrade config. This tool never sends real brokerage orders.
+
+# US stock/ETF ticker symbol.
+ticker: AAPL
+
+# yfinance polling interval. For practical testing use 1d; for intraday try 15m/1h.
+interval: 1d
+
+# Recent history used for indicator warm-up on each polling cycle.
+lookback_days: 250
+
+# Seconds between polling loops. Can be overridden with CLI --interval-seconds.
+interval_seconds: 60
+
+# Data source: yfinance for latest market data, synthetic for offline smoke tests.
+data_source: yfinance
+
+# Strategy name from registry: sma_cross or rsi_threshold.
+strategy: sma_cross
+strategy_params:
+  short_window: 20
+  long_window: 50
+
+# Virtual portfolio and execution assumptions.
+initial_cash: 100000
+allocation_pct: 1.0       # 1.0 = all available cash, 0.5 = half allocation
+commission_bps: 1.0       # 1 bps = 0.01%
+slippage_bps: 2.0         # simulated adverse slippage in bps
+
+# Local JSON state. Contains only virtual cash/position/trade history.
+state_path: examples/papertrade_state.json

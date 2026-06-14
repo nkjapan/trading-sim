@@ -1,0 +1,20 @@
+# Ray Dalio All Weather Portfolio
+# 30% stocks / 40% long bonds / 15% intermediate bonds / 7.5% gold / 7.5% commodities
+symbols: [SPY, TLT, IEF, GLD, DBC]
+weights:
+  SPY: 0.30
+  TLT: 0.40
+  IEF: 0.15
+  GLD: 0.075
+  DBC: 0.075
+strategy: buy_and_hold
+start: "2008-01-01"
+end: "2026-06-14"
+interval: 1d
+data_source: yfinance
+fallback_to_synthetic: true
+initial_cash: 100000
+commission_bps: 1.0
+slippage_bps: 2.0
+rebalance: monthly
+output_dir: examples/presets/all_weather

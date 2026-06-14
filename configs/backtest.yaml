@@ -1,0 +1,31 @@
+# Simulation-only backtest config. This tool never sends real brokerage orders.
+
+# US stock/ETF ticker symbol.
+ticker: AAPL
+
+# Backtest date range. yfinance treats end as exclusive. Example: roughly last 5 years.
+start: "2021-06-14"
+end: "2026-06-14"
+
+# yfinance interval, e.g. 1d, 1h, 30m, 15m.
+interval: 1d
+
+# Data source: yfinance for real historical data, synthetic for offline smoke tests.
+data_source: yfinance
+# If yfinance/network fails, switch to deterministic synthetic OHLCV for smoke tests.
+fallback_to_synthetic: true
+
+# Strategy name from registry: sma_cross or rsi_threshold.
+strategy: sma_cross
+strategy_params:
+  short_window: 20
+  long_window: 50
+
+# Portfolio and execution assumptions.
+initial_cash: 100000
+allocation_pct: 1.0       # 1.0 = all available cash, 0.5 = half allocation
+commission_bps: 1.0       # 1 bps = 0.01%
+slippage_bps: 2.0         # simulated adverse slippage in bps
+
+# Output directory for CSV/PNG reports, relative to project root if not absolute.
+output_dir: examples

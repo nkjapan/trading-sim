@@ -1,0 +1,5 @@
+section,short_window,long_window,total_return_pct,cagr_pct,win_rate_pct,avg_pnl,max_drawdown_pct,sharpe,trade_count,verdict
+best_params,30,100,,,,,,,,
+in_sample,,,-6.967513939080339,-1.1967467148634947,33.33333333333333,-764.7614997289511,-33.830840949503596,0.014954380733245816,9.0,
+out_of_sample,,,-9.803061100223609,-1.8777479636455374,37.5,-2282.470749333112,-35.46061322680876,-0.02836478222219852,8.0,
+verdict,,,,,,,,,,LIKELY OVERFIT (OOS/IS=-1.90)

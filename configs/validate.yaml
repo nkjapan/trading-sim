@@ -1,0 +1,22 @@
+# Validation config — simulation only, no real orders.
+# mode: sweep | split | walkforward
+
+mode: split
+ticker: SPY
+start: "2015-01-01"
+end: "2026-06-14"
+interval: 1d
+data_source: yfinance
+fallback_to_synthetic: true
+strategy: sma_cross
+param_grid:
+  short_window: [10, 20, 30]
+  long_window: [50, 100, 200]
+objective: sharpe
+split_date: "2021-01-01"
+train_years: 4
+test_years: 2
+initial_cash: 100000
+commission_bps: 1.0
+slippage_bps: 2.0
+output_dir: examples/validation

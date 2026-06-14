@@ -1,0 +1,50 @@
+# Simulation-only multi-asset portfolio backtest config.
+# This tool never sends real brokerage orders.
+
+# Universe of symbols.
+symbols:
+  - SPY
+  - GLD
+  - BTC-USD
+  - TLT
+
+# Static target weights (must sum to <= 1.0).
+weights:
+  SPY: 0.4
+  GLD: 0.2
+  BTC-USD: 0.2
+  TLT: 0.2
+
+# Optional per-symbol strategy override. If omitted, all symbols use `strategy`.
+# per_symbol_strategy:
+#   SPY: sma_cross
+#   GLD: buy_and_hold
+
+# Default strategy applied to all symbols (buy_and_hold = always long = static allocation).
+strategy: buy_and_hold
+# strategy_params: {}
+
+# Backtest date range.
+start: "2021-06-14"
+end: "2026-06-14"
+
+# yfinance interval.
+interval: 1d
+
+# Data source: yfinance for real data, synthetic for offline smoke tests.
+data_source: yfinance
+# Fallback to deterministic synthetic OHLCV if yfinance/network is unavailable.
+fallback_to_synthetic: true
+
+# Portfolio execution parameters.
+initial_cash: 100000
+commission_bps: 1.0
+slippage_bps: 2.0
+
+# Rebalance frequency: none, daily, weekly, monthly.
+rebalance: monthly
+# Skip rebalance for a symbol if its current weight deviates from target by less than this % (absolute).
+rebalance_threshold_pct: 0.0
+
+# Output directory (relative to project root or absolute).
+output_dir: examples/portfolio

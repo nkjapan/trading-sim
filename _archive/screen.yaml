@@ -1,0 +1,31 @@
+# Fundamental Screening Config — trading-sim
+# SAFETY NOTICE: This tool never places real orders. Simulation only.
+#
+# *** SNAPSHOT NOTICE ***
+# Fundamental data is a CURRENT POINT-IN-TIME SNAPSHOT from yfinance.
+# This is NOT a historical backtest. Look-ahead bias applies.
+# Use selected_portfolio.yaml output for technical simulation only.
+# ***
+
+# Universe of tickers to screen.
+universe:
+  - AAPL
+  - MSFT
+  - GOOGL
+  - JPM
+  - XOM
+  - KO
+  - JNJ
+  - WMT
+
+# Screening method: graham / magic_formula / piotroski / value_quality
+method: value_quality
+
+# Select top N tickers from ranked universe.
+top_n: 5
+
+# Optional minimum score threshold (0.0 to disable, applies after ranking).
+min_score: 0.0
+
+# Output directory for screen CSV, selected_universe.txt, selected_portfolio.yaml.
+output_dir: examples/screen
