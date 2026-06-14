@@ -114,6 +114,11 @@ class HAAEngine:
         initial_cash: Starting cash balance.
         commission_bps: One-way commission in basis points.
         slippage_bps: Slippage in basis points (buy: +, sell: -).
+        leverage: Gross exposure multiplier. 1.0 = unlevered (default). >1.0 allows
+            cash to go negative (borrowed). Target market value of all holdings =
+            leverage * equity. Monthly rebalance applies leverage at each signal bar.
+        borrow_rate_annual: Annual borrow cost rate applied on negative cash daily
+            (cash < 0). Default 5% p.a. Only meaningful when leverage > 1.0.
     """
 
     def __init__(
@@ -126,11 +131,15 @@ class HAAEngine:
         initial_cash: float = 100_000.0,
         commission_bps: float = 1.0,
         slippage_bps: float = 2.0,
+        leverage: float = 1.0,
+        borrow_rate_annual: float = 0.05,
     ) -> None:
         if initial_cash <= 0:
             raise ValueError("initial_cash must be positive")
         if top_n < 1:
             raise ValueError("top_n must be >= 1")
+        if leverage < 0:
+            raise ValueError("leverage must be non-negative")
 
         self.offensive = list(offensive)
         self.defensive = list(defensive)
@@ -139,6 +148,9 @@ class HAAEngine:
         self.initial_cash = float(initial_cash)
         self.commission_bps = float(commission_bps)
         self.slippage_bps = float(slippage_bps)
+        self.leverage = float(leverage)
+        self.borrow_rate_annual = float(borrow_rate_annual)
+        self._borrow_rate_daily = self.borrow_rate_annual / 252.0
 
         # All symbols the engine may ever hold
         self._all_symbols: List[str] = list(
@@ -148,6 +160,7 @@ class HAAEngine:
         self.portfolio = MultiAssetPortfolio(initial_cash)
         self._pending: Dict[str, float] = {}  # symbol -> target quantity
         self._last_rebalance_date: Optional[pd.Timestamp] = None
+        self._wiped_out: bool = False
 
     # ------------------------------------------------------------------
     # Public interface
@@ -171,6 +184,8 @@ class HAAEngine:
         for t_loc, t in enumerate(common_index):
             self._step(t, t_loc, panel, common_index)
 
+        # Attach wipeout flag to portfolio for caller inspection
+        self.portfolio.wiped_out = self._wiped_out  # type: ignore[attr-defined]
         return self.portfolio
 
     # ------------------------------------------------------------------
@@ -186,28 +201,52 @@ class HAAEngine:
     ) -> None:
         """Process one bar: fill pending orders at open, record equity, decide next orders."""
 
+        # If already wiped out, just record zero equity and skip everything
+        if self._wiped_out:
+            close_prices = self._get_close_prices(t, panel)
+            self._record_equity(t, close_prices, 0.0)
+            return
+
         # 1. Fill pending orders at bar t OPEN (bias-safe: decided at t-1 close)
         if self._pending:
             self._fill_pending(t, panel)
             self._pending = {}
 
-        # 2. Close prices for all tracked symbols (ffill already applied in panel)
+        # 2. Apply daily borrow cost on negative cash (leverage > 1.0 creates borrowed cash)
+        if self.portfolio.cash < 0:
+            self.portfolio.cash -= abs(self.portfolio.cash) * self._borrow_rate_daily
+
+        # 3. Close prices for all tracked symbols (ffill already applied in panel)
         close_prices = self._get_close_prices(t, panel)
 
-        # 3. Mark-to-market at close
+        # 4. Mark-to-market at close
         equity = self.portfolio.mark_to_market(close_prices)
 
-        # 4. Record equity snapshot
+        # 5. Wipeout check: if equity <= 0 flatten all positions and stop trading
+        if equity <= 0:
+            self._wiped_out = True
+            # Force-liquidate all positions at close (best effort)
+            for sym in list(self.portfolio.positions.keys()):
+                self.portfolio.positions[sym] = 0.0
+                self.portfolio.average_cost.pop(sym, None)
+            self.portfolio.positions.clear()
+            self.portfolio.cash = 0.0
+            equity = 0.0
+            self._record_equity(t, close_prices, 0.0)
+            return
+
+        # 6. Record equity snapshot
         self._record_equity(t, close_prices, equity)
 
-        # 5. Rebalance only on month-end bars
+        # 7. Rebalance only on month-end bars
         if not _is_month_end_bar(t, common_index, t_loc):
             return
 
-        # 6. Compute HAA target weights using only data up to bar t_loc
+        # 8. Compute HAA target weights using only data up to bar t_loc
         target_weights = self._compute_haa_weights(t_loc, panel)
 
-        # 7. Translate weights to target quantities and queue as pending
+        # 9. Translate weights to target quantities and queue as pending
+        # With leverage: target dollar value of positions = leverage * equity
         if target_weights:
             new_pending = self._compute_target_quantities(target_weights, close_prices, equity)
             if new_pending:
@@ -326,9 +365,17 @@ class HAAEngine:
         close_prices: Dict[str, float],
         equity: float,
     ) -> Dict[str, float]:
-        """Translate target weights into target quantities."""
+        """Translate target weights into target quantities.
+
+        With leverage > 1.0, the target dollar value allocated to each asset is
+        scaled by the leverage factor, so total position value = leverage * equity.
+        Negative cash (borrowing) naturally results when leverage > 1.0.
+        """
         if equity <= 0:
             return {}
+
+        # Leveraged equity: the total notional to deploy across all assets
+        leveraged_equity = equity * self.leverage
 
         pending: Dict[str, float] = {}
         all_syms = set(self.portfolio.positions.keys()) | set(target_weights.keys())
@@ -342,7 +389,7 @@ class HAAEngine:
                     pending[sym] = 0.0  # liquidate
                 continue
 
-            target_qty = (target_weight * equity) / price
+            target_qty = (target_weight * leveraged_equity) / price
             current_qty = self.portfolio.positions.get(sym, 0.0)
 
             if abs(target_qty - current_qty) > 1e-9:
@@ -394,7 +441,9 @@ class HAAEngine:
         fee = gross_value * (self.commission_bps / 10_000)
         total_cost = gross_value + fee
 
-        if total_cost > self.portfolio.cash + 1e-6:
+        # When leverage == 1.0 (unlevered), cap buy at available cash (original behaviour).
+        # When leverage > 1.0, we allow cash to go negative (borrowing).
+        if self.leverage <= 1.0 and total_cost > self.portfolio.cash + 1e-6:
             affordable_gross = self.portfolio.cash / (1.0 + self.commission_bps / 10_000)
             qty = affordable_gross / fill_price
             if qty < 1e-9:
@@ -485,6 +534,8 @@ def run_haa(
     initial_cash: float = 100_000.0,
     commission_bps: float = 1.0,
     slippage_bps: float = 2.0,
+    leverage: float = 1.0,
+    borrow_rate_annual: float = 0.05,
 ) -> MultiAssetPortfolio:
     """Build an HAAEngine and run it over panel. Returns the populated MultiAssetPortfolio.
 
@@ -497,6 +548,9 @@ def run_haa(
         initial_cash: Starting capital.
         commission_bps: One-way commission in basis points.
         slippage_bps: Slippage in basis points.
+        leverage: Gross exposure multiplier (default 1.0 = unlevered). When > 1.0,
+            total position value = leverage * equity; cash may go negative (borrowing).
+        borrow_rate_annual: Annual borrow cost on negative cash (default 5% p.a.).
 
     Returns:
         MultiAssetPortfolio with equity_curve and trade_history populated.
@@ -509,5 +563,7 @@ def run_haa(
         initial_cash=initial_cash,
         commission_bps=commission_bps,
         slippage_bps=slippage_bps,
+        leverage=leverage,
+        borrow_rate_annual=borrow_rate_annual,
     )
     return engine.run(panel)

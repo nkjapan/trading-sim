@@ -199,6 +199,8 @@ def run_haa_backtest(
     initial_cash: float = float(cfg.get("initial_cash", 100_000))
     commission_bps: float = float(cfg.get("commission_bps", 1.0))
     slippage_bps: float = float(cfg.get("slippage_bps", 2.0))
+    leverage: float = float(cfg.get("leverage", 1.0))
+    borrow_rate_annual: float = float(cfg.get("borrow_rate_annual", 0.05))
 
     # Benchmarks: list from yaml, default to ["SPY"] for backward compat
     benchmark_tickers: List[str] = cfg.get("benchmarks", ["SPY"])
@@ -243,7 +245,8 @@ def run_haa_backtest(
             pass
 
     # --- Run HAA ---
-    print("\n[HAA] Running HAA strategy...")
+    lev_str = f" (leverage={leverage:.2f}, borrow_rate={borrow_rate_annual*100:.1f}%/yr)" if leverage != 1.0 else ""
+    print(f"\n[HAA] Running HAA strategy{lev_str}...")
     portfolio = run_haa(
         panel,
         offensive=offensive,
@@ -252,7 +255,10 @@ def run_haa_backtest(
         initial_cash=initial_cash,
         commission_bps=commission_bps,
         slippage_bps=slippage_bps,
+        leverage=leverage,
+        borrow_rate_annual=borrow_rate_annual,
     )
+    wiped_out: bool = bool(getattr(portfolio, "wiped_out", False))
 
     equity_df = portfolio_equity_to_frame(portfolio.equity_curve)
     trades_df = portfolio_trades_to_frame(portfolio.trade_history)
@@ -277,6 +283,11 @@ def run_haa_backtest(
     print("\n" + "="*70)
     print("FULL PERIOD BACKTEST RESULTS")
     print("="*70)
+
+    # Show leverage info and wipeout status
+    if leverage != 1.0:
+        print(f"\n[LEVERAGE] leverage={leverage:.2f}, borrow_rate={borrow_rate_annual*100:.1f}%/yr")
+    print(f"[WIPEOUT]  wiped_out={wiped_out}")
 
     # Compare HAA against each benchmark
     for bm_ticker in benchmark_tickers:

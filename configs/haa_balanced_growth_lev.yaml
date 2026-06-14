@@ -1,0 +1,19 @@
+# HAA Balanced-Growth + Leverage
+# 分散版HAAにレバレッジを加えた検証用コンフィグ。
+# offensive 10資産: テック集中なし。QQQは1枠(最大25%)のみ。
+# leverage=1.5 がベース。1.3を試す場合は leverage: 1.3 に変えて再実行。
+offensive: [SPY, QQQ, IWM, VEA, VWO, VNQ, DBC, GLD, IEF, TLT]
+defensive: [BIL, IEF]
+canary: TIP
+benchmarks: [SPY, QQQ]
+leverage: 1.5
+borrow_rate_annual: 0.05
+start: "2008-01-01"
+end: "2026-06-14"
+interval: 1d
+data_source: yfinance
+fallback_to_synthetic: true
+initial_cash: 100000
+commission_bps: 1.0
+slippage_bps: 2.0
+output_dir: examples/haa_bal_lev
