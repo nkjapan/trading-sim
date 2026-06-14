@@ -27,12 +27,14 @@ class DataRequest:
     start: str
     end: Optional[str]
     interval: str
+    auto_adjust: bool = False
 
     def cache_key(self) -> str:
-        raw = f"{self.ticker.upper()}|{self.start}|{self.end or 'latest'}|{self.interval}"
+        adj_tag = "adj" if self.auto_adjust else "raw"
+        raw = f"{self.ticker.upper()}|{self.start}|{self.end or 'latest'}|{self.interval}|{adj_tag}"
         digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
         safe_ticker = "".join(ch if ch.isalnum() else "_" for ch in self.ticker.upper())
-        return f"{safe_ticker}_{self.interval}_{digest}.csv"
+        return f"{safe_ticker}_{self.interval}_{adj_tag}_{digest}.csv"
 
 
 def default_cache_dir() -> Path:
@@ -49,6 +51,7 @@ def get_ohlcv(
     *,
     cache_dir: Optional[Path] = None,
     use_cache: bool = True,
+    auto_adjust: bool = False,
 ) -> pd.DataFrame:
     """Fetch OHLCV data via yfinance, using a project-local CSV cache.
 
@@ -59,6 +62,9 @@ def get_ohlcv(
         interval: yfinance interval such as ``"1d"``, ``"1h"``, ``"15m"``.
         cache_dir: Optional cache directory. Defaults to ``trading-sim/cache``.
         use_cache: If true, read/write cached CSV for identical parameters.
+        auto_adjust: If True, return dividend/split-adjusted OHLCV (total-return
+            prices). Required for HAA and other total-return momentum strategies.
+            Defaults to False to preserve existing behaviour.
 
     Returns:
         DataFrame indexed by ``DatetimeIndex`` with lowercase columns:
@@ -68,7 +74,7 @@ def get_ohlcv(
         DataDownloadError: On download failure, empty data, or malformed output.
     """
 
-    request = DataRequest(ticker=ticker, start=start, end=end, interval=interval)
+    request = DataRequest(ticker=ticker, start=start, end=end, interval=interval, auto_adjust=auto_adjust)
     cache_root = cache_dir or default_cache_dir()
     cache_path = cache_root / request.cache_key()
 
@@ -90,7 +96,7 @@ def get_ohlcv(
             end=end,
             interval=interval,
             progress=False,
-            auto_adjust=False,
+            auto_adjust=auto_adjust,
             threads=False,
         )
     except Exception as exc:  # noqa: BLE001

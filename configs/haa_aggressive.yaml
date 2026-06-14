@@ -1,0 +1,13 @@
+offensive: [QQQ, XLK, SOXX, IWF, IWM, VWO, VNQ, TLT]
+defensive: [BIL, IEF]
+canary: TIP
+benchmarks: [SPY, QQQ]
+start: "2008-01-01"
+end: "2026-06-14"
+interval: 1d
+data_source: yfinance
+fallback_to_synthetic: true
+initial_cash: 100000
+commission_bps: 1.0
+slippage_bps: 2.0
+output_dir: examples/haa_aggressive

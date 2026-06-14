@@ -22,6 +22,7 @@ def build_aligned_panel(
     *,
     data_source: str = "yfinance",
     fallback_to_synthetic: bool = False,
+    auto_adjust: bool = False,
 ) -> Tuple[Dict[str, pd.DataFrame], pd.DatetimeIndex]:
     """Fetch and align OHLCV for multiple symbols on a common date union.
 
@@ -45,6 +46,10 @@ def build_aligned_panel(
         interval: yfinance interval, e.g. ``"1d"``.
         data_source: ``"yfinance"`` or ``"synthetic"``.
         fallback_to_synthetic: If True, use synthetic data when yfinance fails.
+        auto_adjust: If True, download dividend/split-adjusted OHLCV (total-return
+            prices). Passed through to ``get_ohlcv``. Required for momentum
+            strategies like HAA that use total-return momentum. Default False
+            preserves existing behaviour.
 
     Returns:
         Tuple of (panel dict, common DatetimeIndex).
@@ -56,7 +61,7 @@ def build_aligned_panel(
 
     raw: Dict[str, pd.DataFrame] = {}
     for sym in symbols:
-        df = _fetch(sym, start, end, interval, data_source=data_source, fallback_to_synthetic=fallback_to_synthetic)
+        df = _fetch(sym, start, end, interval, data_source=data_source, fallback_to_synthetic=fallback_to_synthetic, auto_adjust=auto_adjust)
         raw[sym] = df
 
     # Build union index from all symbols
@@ -95,6 +100,7 @@ def _fetch(
     *,
     data_source: str,
     fallback_to_synthetic: bool,
+    auto_adjust: bool = False,
 ) -> pd.DataFrame:
     """Fetch OHLCV for a single symbol using the configured data source."""
 
@@ -102,7 +108,7 @@ def _fetch(
         return generate_synthetic_ohlcv(sym, start, end, interval)
 
     try:
-        return get_ohlcv(sym, start, end, interval)
+        return get_ohlcv(sym, start, end, interval, auto_adjust=auto_adjust)
     except DataDownloadError:
         if fallback_to_synthetic:
             return generate_synthetic_ohlcv(sym, start, end, interval)

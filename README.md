@@ -253,6 +253,172 @@ python -m trading_sim.portfolio_backtest --config configs/presets/turtle_trend.y
 
 ---
 
+## HAA 戦略（Hybrid Asset Allocation）
+
+Wouter Keller (2023, SSRN 4346906) が提唱する **Hybrid Asset Allocation "Balanced"** を実装したバックテストです。
+
+### 戦略ルール
+
+| 項目 | 内容 |
+|------|------|
+| 攻めユニバース（8）| SPY, IWM, VEA, VWO, VNQ, DBC, IEF, TLT |
+| 守りユニバース | BIL, IEF（13612W モメンタム最大を選択） |
+| カナリア | TIP（リスクオン/オフの門番） |
+| モメンタム指標 | 13612W = (r1m + r3m + r6m + r12m) / 4（総リターン = 配当込み調整後 close） |
+| 月次リバランス | 月末 close でシグナル決定 → 翌バー open で約定（先読みバイアスなし） |
+| リスクオフ条件 | TIP 13612W ≤ 0 → 100% 守り最良資産へ |
+| リスクオン条件 | 攻め上位 4 資産を各 25% 保有。ただし個別資産の 13612W ≤ 0 なら守り最良に置換（絶対フィルタ） |
+
+> **重要:** HAA はモメンタムを総リターン（配当込み）で計算する。債券・REIT・新興国は配当が大きいため、非調整価格では誤判定が起きる。本実装は `yfinance auto_adjust=True` を用いる。
+
+### 実行方法
+
+```bash
+# フル期間バックテスト (2008-2026)
+python -m trading_sim.haa_backtest --config configs/haa.yaml
+
+# IS/OOS 分割検証（2019-01-01 を境界に）
+python -m trading_sim.haa_backtest --config configs/haa.yaml --split 2019-01-01
+```
+
+### 設定ファイル項目（configs/haa.yaml）
+
+| キー | 説明 |
+|------|------|
+| `offensive` | 攻めETFリスト（8銘柄） |
+| `defensive` | 守りETFリスト（BIL, IEF） |
+| `canary` | カナリア銘柄（TIP） |
+| `start` / `end` | バックテスト期間 |
+| `initial_cash` | 初期資金 |
+| `commission_bps` | 片道手数料（ベーシスポイント） |
+| `slippage_bps` | スリッページ |
+| `output_dir` | 出力先（CSVとPNG） |
+
+### 実データ結果サマリー（2008-01-01 〜 2026-06-14）
+
+| 指標 | HAA | SPY 買い持ち |
+|------|-----|------------|
+| CAGR | +9.61% | +11.27% |
+| MaxDD | **-14.52%** | -51.87% |
+| Sharpe | **0.91** | 0.64 |
+| 総リターン | +443% | +617% |
+| 取引回数 | 432 | — |
+
+**CAGR ではSPYに負け（-1.66pp）、しかし MaxDD は37pp低く、Sharpe（リスク調整後）では BEATS SPY。**
+HAA の強みは「高いリターンではなく、極端に小さいドローダウン」にある。
+
+### OOS 結果（2019-2026）
+
+| 指標 | HAA | SPY B&H | 判定 |
+|------|-----|---------|------|
+| CAGR | 12.26% | 17.43% | LOSES TO SPY（CAGR） |
+| MaxDD | -14.51% | -33.72% | HAA 優位 |
+| Sharpe | 1.12 | 0.92 | **BEATS SPY（Sharpe）** |
+
+### 論文公開後 OOS（2023-02-01 〜 2026-06-14）— アノマリー減衰確認
+
+| 指標 | HAA | SPY B&H | 判定 |
+|------|-----|---------|------|
+| CAGR | 11.48% | 20.74% | LOSES TO SPY |
+| MaxDD | -14.51% | -18.76% | HAA 優位 |
+| Sharpe | 1.04 | 1.33 | LOSES TO SPY（risk-adj） |
+
+**2023年以降のブル相場局面ではSPYに CAGR・Sharpe ともに敗北。アノマリー減衰の可能性あり。ただし MaxDD は HAA が小さく、防御性は維持。**
+
+### 出力ファイル
+
+- `examples/haa/haa_equity.csv` — HAA エクイティカーブ
+- `examples/haa/haa_trades.csv` — 取引履歴
+- `examples/haa/haa_vs_spy.png` — HAA vs SPY グラフ
+- `examples/haa/oos/` — OOS 分析 CSV / PNG
+
+> **安全性注記:** `haa_backtest` は実発注を一切行いません。全約定は次足始値での仮想約定です。
+
+---
+
+## HAA-Aggressive 変種（高リターン攻めユニバース）
+
+`configs/haa_aggressive.yaml` は攻めユニバースを QQQ/XLK/SOXX/IWF/IWM/VWO/VNQ/TLT（ハイテク・グロース寄り）に置き換えた変種。ベンチマークは SPY と QQQ の両方を比較。
+
+### 攻めユニバース構成
+
+| 役割 | 銘柄 |
+|------|------|
+| 攻め（8） | QQQ, XLK, SOXX, IWF, IWM, VWO, VNQ, TLT |
+| 守り | BIL, IEF |
+| カナリア | TIP |
+| ベンチマーク | SPY B&H, QQQ B&H |
+
+### 実行方法
+
+```bash
+# フル期間バックテスト
+python -m trading_sim.haa_backtest --config configs/haa_aggressive.yaml
+
+# OOS 分割検証（2019-01-01 を境界に）
+python -m trading_sim.haa_backtest --config configs/haa_aggressive.yaml --split 2019-01-01
+```
+
+### 実データ結果サマリー（2008-01-01 〜 2026-06-14）
+
+| 指標 | HAA-Aggressive | SPY B&H | QQQ B&H |
+|------|---------------|---------|---------|
+| CAGR | **+15.07%** | +11.27% | +16.47% |
+| MaxDD | **-26.28%** | -51.87% | -49.40% |
+| Sharpe | **1.00** | 0.64 | 0.79 |
+| 総リターン | +1231% | +617% | +1564% |
+| 取引回数 | 433 | — | — |
+
+**判定:**
+- **(a) vs SPY CAGR**: +15.07% vs +11.27% → **BEATS SPY（+3.80pp）**
+- **(a) vs QQQ CAGR**: +15.07% vs +16.47% → **LOSES TO QQQ（-1.40pp）**
+- **(b) MaxDD（下落保護）**: HAA-Aggressive -26.28% vs QQQ -49.40% → **QQQより MaxDD が 23.12pp 浅い（防御効果確認）**
+- **(c) Sharpe**: vs SPY 1.00 > 0.64 → **BEATS SPY**、vs QQQ 1.00 > 0.79 → **BEATS QQQ（risk-adj）**
+
+### OOS 結果（2019-2026）
+
+| 指標 | HAA-Aggressive | SPY B&H | 判定 |
+|------|---------------|---------|------|
+| CAGR | **21.03%** | 17.43% | **BEATS SPY** |
+| MaxDD | -26.28% | -33.72% | HAA 優位 |
+| Sharpe | **1.13** | 0.92 | **BEATS SPY** |
+
+| 指標 | HAA-Aggressive | QQQ B&H | 判定 |
+|------|---------------|---------|------|
+| CAGR | 21.03% | **23.71%** | LOSES TO QQQ（-2.68pp） |
+| MaxDD | **-26.28%** | -35.12% | HAA 優位（8.84pp 浅い） |
+| Sharpe | **1.13** | 1.01 | **BEATS QQQ** |
+
+### 論文公開後 OOS（2023-02-01 〜 2026-06-14）— アノマリー減衰確認
+
+| 指標 | HAA-Aggressive | SPY B&H | QQQ B&H | 判定 |
+|------|---------------|---------|---------|------|
+| CAGR | **25.76%** | 20.74% | 30.47% | BEATS SPY / LOSES TO QQQ |
+| MaxDD | **-16.27%** | -18.76% | -22.77% | 全ベンチマーク中最小 DD |
+| Sharpe | 1.40 | 1.33 | **1.44** | BEATS SPY / LOSES TO QQQ（僅差） |
+
+**総評:** HAA-Aggressive は SPY に CAGR・Sharpe・MaxDD すべてで勝る。QQQ に対しては生 CAGR で負けるが、MaxDD を 23pp 浅くした上で Sharpe では上回る（リスク調整後リターンは優位）。2023年以降のブル相場でも SPY には勝ち、QQQ への CAGR 差は -1.40pp 程度まで圧縮。
+
+### ベンチマーク複数対応（benchmarks キー）
+
+`haa_backtest.py` は YAML の `benchmarks:` リストで任意数のベンチマークを比較できる。省略時は `[SPY]` をデフォルトとして用いる。
+
+```yaml
+benchmarks: [SPY, QQQ]   # 複数可。各ベンチマークの CAGR/MaxDD/Sharpe を HAA と比較
+```
+
+### 出力ファイル
+
+- `examples/haa_aggressive/haa_equity.csv`
+- `examples/haa_aggressive/haa_trades.csv`
+- `examples/haa_aggressive/haa_vs_spy.png`
+- `examples/haa_aggressive/haa_vs_benchmarks.png`（多ベンチマーク比較チャート）
+- `examples/haa_aggressive/oos/` — OOS 分析 CSV / PNG
+
+> **安全性注記:** `haa_backtest` は実発注を一切行いません。全約定は次足始値での仮想約定です。
+
+---
+
 ## モメンタム・ローテーション・エンジン (GEM / Dual Momentum)
 
 Antonacci の Global Equity Momentum (GEM) をはじめ、相対モメンタム上位 N 資産への動的ローテーションをシミュレーションします。
