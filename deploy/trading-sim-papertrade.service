@@ -7,6 +7,7 @@ Wants=network-online.target
 Type=simple
 User=ubuntu
 WorkingDirectory=/home/ubuntu/trading-sim
+Environment=PYTHONUNBUFFERED=1
 ExecStart=/home/ubuntu/trading-sim/.venv/bin/python -m trading_sim.portfolio_papertrade --config configs/portfolio_papertrade.yaml
 Restart=always
 RestartSec=30
