@@ -38,11 +38,12 @@ def _load_baseline() -> Optional[Dict[str, Any]]:
     reconstructs on first run. Without it we must NOT present the backfilled
     inception figure as live performance.
     """
-    if DEFAULT_BASELINE_FILE.exists():
-        try:
-            return json.loads(DEFAULT_BASELINE_FILE.read_text(encoding="utf-8"))
-        except Exception:
-            return None
+    for path in (DEFAULT_BASELINE_FILE, PROJECT_ROOT / "configs" / "live_baseline.json"):
+        if path.exists():
+            try:
+                return json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
     return None
 
 
