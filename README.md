@@ -779,7 +779,7 @@ python -m trading_sim.haa_backtest --config configs/haa_balanced_growth_lev.yaml
 
 ### 出力ファイル
 
-- `/Users/natsukikomatsu/dev/trading-sim/configs/haa_balanced_growth_lev.yaml`
+- `./configs/haa_balanced_growth_lev.yaml`
 - `examples/haa_bal_lev/` — lev1.5 全期間 CSV/PNG
 - `examples/haa_bal_lev/oos/` — OOS分析
 - `examples/haa_bal_lev13/` — lev1.3 全期間 CSV/PNG

@@ -3,7 +3,7 @@
 # Creates VCN+subnet(+SSH ingress) and launches an Ubuntu 24.04 A1.Flex(2 OCPU/12GB) instance.
 set -euo pipefail
 
-SSH_PUB='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIByQsvyheDa9FqOvRhDir9OmFOdmk9FA2fJnNp65bein trading-sim-oracle'
+SSH_PUB='ssh-ed25519 AAAA__PASTE_YOUR_SSH_PUBLIC_KEY_HERE__ your-key'
 C="${OCI_TENANCY:?Run this inside OCI Cloud Shell (OCI_TENANCY missing)}"
 echo ">> Compartment: $C"
 

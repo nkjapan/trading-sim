@@ -3,7 +3,7 @@
 # Reuses the network created by oci-provision.sh. Run inside OCI Cloud Shell.
 set -euo pipefail
 
-SSH_PUB='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIByQsvyheDa9FqOvRhDir9OmFOdmk9FA2fJnNp65bein trading-sim-oracle'
+SSH_PUB='ssh-ed25519 AAAA__PASTE_YOUR_SSH_PUBLIC_KEY_HERE__ your-key'
 C="${OCI_TENANCY:?Run inside OCI Cloud Shell}"
 echo ">> Compartment: $C"
 
