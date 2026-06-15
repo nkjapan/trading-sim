@@ -1,0 +1,20 @@
+[Unit]
+Description=HAA dashboard (simulation-only, read-only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/trading-sim
+Environment=PYTHONUNBUFFERED=1
+Environment=DASH_USER=haa
+Environment=DASH_PASS=__PLACEHOLDER__
+ExecStart=/home/ubuntu/trading-sim/.venv/bin/python -m trading_sim.dashboard_server --host 127.0.0.1 --port 8080 --config configs/haa_balanced_growth_lev.yaml
+Restart=always
+RestartSec=15
+StandardOutput=append:/home/ubuntu/trading-sim/dashboard.log
+StandardError=append:/home/ubuntu/trading-sim/dashboard.log
+
+[Install]
+WantedBy=multi-user.target

@@ -834,6 +834,44 @@ state JSON を読んで人間可読のサマリ（現在エクイティ、開始
 
 > **安全性注記:** `haa_papertrade` / `haa_status` は実発注を一切行いません。外部ブローカーAPIのimport・接続・発注呼び出し・APIキーはありません（`yfinance` による価格取得のみ）。`haa_status` は読み取り専用です。
 
+## ダッシュボード（24時間Web配信）
+
+ライブ・ペーパー運用の状況を、VM上で24時間配信する **単一ページのWebダッシュボード** です。**読み取り専用・シミュレーション専用**で、実発注・ブローカー接続は一切ありません。標準ライブラリの `http.server` ＋ Chart.js（CDN）のみで動作し、重い依存は追加しません。
+
+### 構成
+
+| ファイル | 役割 |
+| --- | --- |
+| `trading_sim/dashboard_data.py` | ライブ state JSON ＋ バックテストCSVから、ダッシュボード用のコンパクトなJSON（`build_dashboard_data(config_path)`）を生成。エクイティカーブは3系列（HAA/SPY/QQQ）を共通日付に整列→初期=100で正規化→最大400点にダウンサンプル。ファイル欠損時も落ちず、live欠損なら `live: null`、CSV欠損なら `backtest: null`。 |
+| `dashboard/index.html` | ダークテーマのレスポンシブ単一HTML。`/data.json` を fetch し **60秒ごとに自動更新**。レジームバッジ／指標カード／メインのエクイティカーブ（Chart.js line）／配分ドーナツ／バックテスト指標比較テーブル／直近取引テーブル。 |
+| `trading_sim/dashboard_server.py` | `http.server` ベースの軽量配信サーバ。`/` `/index.html` でHTML、`/data.json` で最新stateから再計算したJSON（`Cache-Control: no-store`）を返す。任意の **HTTP Basic認証**（`DASH_USER`/`DASH_PASS` env が両方設定されていれば必須化、無ければ素通り＋警告ログ）。 |
+| `deploy/trading-sim-dashboard.service` | systemd ユニット（`Restart=always`）。`DASH_PASS` は `__PLACEHOLDER__` のまま。**秘密はgitに入れず、デプロイ時に差し替えます。** |
+
+### 実行方法
+
+```bash
+# 認証なし（ローカル確認用・警告ログが出ます）
+.venv/bin/python -m trading_sim.dashboard_server --port 8080 \
+    --config configs/haa_balanced_growth_lev.yaml
+
+# HTTP Basic認証あり（env で資格情報を指定。コードには直書きしません）
+DASH_USER=haa DASH_PASS=好きなパスワード \
+  .venv/bin/python -m trading_sim.dashboard_server --port 8080
+```
+
+ブラウザで `http://<host>:8080/` を開くとダッシュボードが表示されます。`/data.json` はリクエストごとに最新 state から再計算されるため、`haa_papertrade` の常駐とあわせて運用するとライブ反映されます。
+
+### systemd 常駐（VM）
+
+```bash
+sudo cp deploy/trading-sim-dashboard.service /etc/systemd/system/
+sudo sed -i 's/__PLACEHOLDER__/実際のパスワード/' /etc/systemd/system/trading-sim-dashboard.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now trading-sim-dashboard
+```
+
+> **安全性注記:** `dashboard_data` / `dashboard_server` は読み取り専用です。外部ブローカーAPIのimport・接続・発注呼び出し・APIキー・書き込みエンドポイントはありません。表示はすべて仮想ポートフォリオのシミュレーション結果であり、実際の発注・損益ではありません。`DASH_PASS` 等の秘密はソースに直書きせず、環境変数／systemdのプレースホルダ経由で渡します。
+
 ---
 
 ## 戦略追加方法

@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HAA ペーパー運用ダッシュボード</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #141925;
+    --panel-2: #1b2230;
+    --border: #232c3d;
+    --text: #e6eaf2;
+    --muted: #8b97ad;
+    --green: #2ec27e;
+    --red: #f0506e;
+    --accent: #4f8cff;
+    --warn: #f5a623;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 20px 16px 48px; }
+
+  header.top {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+    padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 20px;
+  }
+  header.top h1 { font-size: 20px; margin: 0; font-weight: 700; letter-spacing: .02em; }
+  .regime-badge {
+    font-size: 13px; font-weight: 700; padding: 5px 12px; border-radius: 999px;
+    border: 1px solid var(--border); white-space: nowrap;
+  }
+  .regime-on { background: rgba(46,194,126,.12); color: var(--green); border-color: rgba(46,194,126,.4); }
+  .regime-off { background: rgba(245,166,35,.12); color: var(--warn); border-color: rgba(245,166,35,.4); }
+  .updated { font-size: 12px; color: var(--muted); margin-left: auto; }
+  .sim-note {
+    width: 100%; font-size: 12px; color: var(--warn);
+    background: rgba(245,166,35,.08); border: 1px solid rgba(245,166,35,.25);
+    border-radius: 8px; padding: 6px 10px;
+  }
+
+  .cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 22px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
+  }
+  .card .label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .card .value { font-size: 22px; font-weight: 700; line-height: 1.2; }
+  .pos { color: var(--green); }
+  .neg { color: var(--red); }
+
+  .panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px 18px; margin-bottom: 22px;
+  }
+  .panel h2 { font-size: 14px; margin: 0 0 12px; color: var(--muted); font-weight: 600; letter-spacing: .02em; }
+  .chart-main { position: relative; height: 360px; }
+
+  .two-col { display: grid; grid-template-columns: 1fr 1.4fr; gap: 22px; margin-bottom: 22px; }
+  .donut-wrap { position: relative; height: 280px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  th:first-child, td:first-child { text-align: left; }
+  thead th { color: var(--muted); font-weight: 600; }
+  tr.haa-row td { color: var(--accent); font-weight: 700; }
+  .side-buy { color: var(--green); font-weight: 600; }
+  .side-sell { color: var(--red); font-weight: 600; }
+
+  footer.note {
+    font-size: 12px; color: var(--muted); line-height: 1.7;
+    border-top: 1px solid var(--border); padding-top: 16px;
+  }
+  .loading { text-align: center; color: var(--muted); padding: 60px 0; font-size: 14px; }
+
+  @media (max-width: 860px) {
+    .cards { grid-template-columns: repeat(2, 1fr); }
+    .two-col { grid-template-columns: 1fr; }
+    .updated { width: 100%; margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="app" class="loading">データ取得中…</div>
+</div>
+
+<template id="tpl">
+  <header class="top">
+    <h1>HAA ペーパー運用ダッシュボード</h1>
+    <span id="regimeBadge" class="regime-badge"></span>
+    <span class="updated" id="updated"></span>
+    <div class="sim-note">⚠️ シミュレーション・実発注なし（実資金ではありません）</div>
+  </header>
+
+  <div class="cards" id="cards"></div>
+
+  <div class="panel">
+    <h2>エクイティカーブ（初期=100 基準・バックテスト）</h2>
+    <div class="chart-main"><canvas id="equityChart"></canvas></div>
+  </div>
+
+  <div class="two-col">
+    <div class="panel">
+      <h2>現在の配分</h2>
+      <div class="donut-wrap"><canvas id="donutChart"></canvas></div>
+    </div>
+    <div class="panel">
+      <h2>バックテスト指標 比較</h2>
+      <table id="metricsTable">
+        <thead><tr><th>戦略</th><th>CAGR</th><th>最大DD</th><th>シャープ</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>直近の取引（直近10件）</h2>
+    <table id="tradesTable">
+      <thead><tr><th>日付</th><th>銘柄</th><th>売買</th><th>数量</th><th>価格</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <footer class="note">
+    過去のバックテスト実績は将来の成果を保証しません。本戦略はレジーム（相場局面）に応じた配分切替を行い、
+    テック寄り資産へのレジーム賭けを含みます。表示はすべて仮想ポートフォリオのシミュレーション結果であり、
+    実際の発注・約定・損益ではありません。ライブ稼働来の数値はベースライン記録時点以降の参考値です。
+  </footer>
+</template>
+
+<script>
+const REFRESH_MS = 60000;
+let equityChart = null;
+let donutChart = null;
+let rendered = false;
+
+const DONUT_COLORS = ['#4f8cff','#2ec27e','#f5a623','#a78bfa','#f0506e','#22d3ee','#facc15','#fb923c','#34d399','#94a3b8'];
+
+function fmtMoney(v) {
+  if (v == null || isNaN(v)) return '—';
+  return '$' + Math.round(v).toLocaleString('en-US');
+}
+function fmtPct(v) {
+  if (v == null || isNaN(v)) return '—';
+  return (v >= 0 ? '+' : '') + v.toFixed(2) + '%';
+}
+function fmtNum(v, d=2) {
+  if (v == null || isNaN(v)) return '—';
+  return Number(v).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
+}
+function pctClass(v) { return v == null || isNaN(v) ? '' : (v >= 0 ? 'pos' : 'neg'); }
+
+function ensureLayout() {
+  if (rendered) return;
+  const app = document.getElementById('app');
+  app.classList.remove('loading');
+  app.innerHTML = '';
+  app.appendChild(document.getElementById('tpl').content.cloneNode(true));
+  rendered = true;
+}
+
+function renderHeader(d) {
+  const badge = document.getElementById('regimeBadge');
+  const regime = (d.regime || '').toUpperCase();
+  if (regime.includes('OFF')) {
+    badge.className = 'regime-badge regime-off';
+    badge.textContent = '🛡️ ' + (d.regime || 'RISK-OFF');
+  } else {
+    badge.className = 'regime-badge regime-on';
+    badge.textContent = '🟢 ' + (d.regime || 'RISK-ON');
+  }
+  const asOf = d.as_of ? String(d.as_of).slice(0,10) : '—';
+  document.getElementById('updated').textContent =
+    'データ基準日: ' + asOf + '　/　最終更新: ' + new Date().toLocaleTimeString('ja-JP');
+}
+
+function renderCards(d) {
+  const live = d.live || {};
+  const cards = [
+    { label: '仮想評価額', value: fmtMoney(live.equity), cls: '' },
+    { label: '本日リターン', value: fmtPct(live.day_return_pct), cls: pctClass(live.day_return_pct) },
+    { label: 'ライブ稼働来' + (live.live_since ? '（' + live.live_since + '〜）' : ''),
+      value: live.live_return_pct == null ? '計測待ち' : fmtPct(live.live_return_pct),
+      cls: pctClass(live.live_return_pct) },
+    { label: '現在ドローダウン', value: fmtPct(live.current_dd_pct), cls: pctClass(live.current_dd_pct) },
+    { label: 'レバレッジ', value: d.leverage != null ? d.leverage.toFixed(1) + 'x' : '—', cls: '' },
+  ];
+  document.getElementById('cards').innerHTML = cards.map(c =>
+    `<div class="card"><div class="label">${c.label}</div><div class="value ${c.cls}">${c.value}</div></div>`
+  ).join('');
+}
+
+function renderEquity(d) {
+  const ec = d.backtest && d.backtest.equity_curves;
+  const canvas = document.getElementById('equityChart');
+  if (!ec || !ec.dates) { return; }
+  const datasets = [];
+  const colorMap = { HAA: '#4f8cff', SPY: '#8b97ad', QQQ: '#2ec27e' };
+  for (const key of ['HAA','SPY','QQQ']) {
+    if (!ec[key]) continue;
+    datasets.push({
+      label: key, data: ec[key], borderColor: colorMap[key],
+      borderWidth: key === 'HAA' ? 2.4 : 1.4, pointRadius: 0, tension: 0.1,
+      fill: false,
+    });
+  }
+  const cfg = {
+    type: 'line',
+    data: { labels: ec.dates, datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: '#e6eaf2', usePointStyle: true, boxWidth: 8 } },
+        tooltip: {
+          callbacks: { label: (ctx) => ` ${ctx.dataset.label}: ${fmtNum(ctx.parsed.y, 1)}` }
+        }
+      },
+      scales: {
+        x: { ticks: { color: '#8b97ad', maxTicksLimit: 8 }, grid: { color: '#1b2230' } },
+        y: { ticks: { color: '#8b97ad' }, grid: { color: '#1b2230' } }
+      }
+    }
+  };
+  if (equityChart) { equityChart.data = cfg.data; equityChart.update(); }
+  else { equityChart = new Chart(canvas, cfg); }
+}
+
+function renderDonut(d) {
+  const canvas = document.getElementById('donutChart');
+  const holdings = d.holdings || [];
+  const labels = holdings.map(h => h.symbol);
+  const data = holdings.map(h => +(h.weight * 100).toFixed(2));
+  const cfg = {
+    type: 'doughnut',
+    data: { labels, datasets: [{ data, backgroundColor: DONUT_COLORS, borderColor: '#141925', borderWidth: 2 }] },
+    options: {
+      responsive: true, maintainAspectRatio: false, cutout: '58%',
+      plugins: {
+        legend: { position: 'right', labels: { color: '#e6eaf2', usePointStyle: true, boxWidth: 8, font: { size: 11 } } },
+        tooltip: { callbacks: { label: (ctx) => ` ${ctx.label}: ${ctx.parsed.toFixed(1)}%` } }
+      }
+    }
+  };
+  if (donutChart) { donutChart.data = cfg.data; donutChart.update(); }
+  else { donutChart = new Chart(canvas, cfg); }
+}
+
+function renderMetrics(d) {
+  const m = d.backtest && d.backtest.metrics;
+  const tbody = document.querySelector('#metricsTable tbody');
+  if (!m) { tbody.innerHTML = '<tr><td colspan="4">指標なし</td></tr>'; return; }
+  const rows = [];
+  for (const key of ['HAA','SPY','QQQ']) {
+    if (!m[key]) continue;
+    const r = m[key];
+    rows.push(
+      `<tr class="${key === 'HAA' ? 'haa-row' : ''}">` +
+      `<td>${key}</td>` +
+      `<td>${r.cagr == null ? '—' : r.cagr.toFixed(2) + '%'}</td>` +
+      `<td>${r.maxdd == null ? '—' : r.maxdd.toFixed(2) + '%'}</td>` +
+      `<td>${r.sharpe == null ? '—' : r.sharpe.toFixed(2)}</td>` +
+      `</tr>`
+    );
+  }
+  tbody.innerHTML = rows.join('');
+}
+
+function renderTrades(d) {
+  const trades = d.recent_trades || [];
+  const tbody = document.querySelector('#tradesTable tbody');
+  if (!trades.length) { tbody.innerHTML = '<tr><td colspan="5">取引なし</td></tr>'; return; }
+  tbody.innerHTML = trades.map(t => {
+    const date = t.timestamp ? String(t.timestamp).slice(0,10) : '—';
+    const side = (t.side || '').toUpperCase();
+    const sideCls = side === 'BUY' ? 'side-buy' : 'side-sell';
+    const sideLabel = side === 'BUY' ? '買' : (side === 'SELL' ? '売' : side);
+    return `<tr><td>${date}</td><td>${t.symbol || '—'}</td>` +
+      `<td class="${sideCls}">${sideLabel}</td>` +
+      `<td>${fmtNum(t.quantity, 2)}</td>` +
+      `<td>$${fmtNum(t.price, 2)}</td></tr>`;
+  }).join('');
+}
+
+async function load() {
+  try {
+    const res = await fetch('/data.json', { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
+    if (d.error) throw new Error(d.error);
+    ensureLayout();
+    renderHeader(d);
+    renderCards(d);
+    renderEquity(d);
+    renderDonut(d);
+    renderMetrics(d);
+    renderTrades(d);
+  } catch (e) {
+    if (!rendered) {
+      document.getElementById('app').textContent = 'データ取得中…（再試行します）';
+    }
+    console.warn('dashboard fetch failed:', e);
+  }
+}
+
+load();
+setInterval(load, REFRESH_MS);
+</script>
+</body>
+</html>
